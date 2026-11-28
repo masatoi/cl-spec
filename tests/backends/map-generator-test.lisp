@@ -7,7 +7,7 @@
   (:import-from #:cl-spec/src/ir #:member-spec)
   (:import-from #:cl-spec/src/normalize #:normalize-spec-form)
   (:import-from #:cl-spec/src/validator #:validp)
-  (:import-from #:cl-spec/src/registry #:*registry* #:make-hash-table-registry)
+  (:import-from #:cl-spec/src/registry #:*registry* #:make-hash-table-registry #:register-spec)
   (:import-from #:cl-spec/src/generator #:sample #:backend-capabilities)
   (:import-from #:cl-spec/src/generation-request #:generation-report-p)
   (:import-from #:cl-spec/src/backends/check-it #:check-it-backend)
@@ -89,18 +89,20 @@
           (generator-unavailable () t)))))
 
 (deftest finite-alist-key-domains-exclude-cyclic-keys
-  (let ((*registry* (make-hash-table-registry)))
-    (defspec structural-map
-      (alist-of (member :ordinary #1=(x . #1#)) null :test equal :min-count 1 :max-count 1))
+  (let ((*registry* (make-hash-table-registry))
+        (cycle (list :cycle)))
+    (setf (cdr cycle) cycle)
+    (register-spec 'structural-map
+                   (normalize-spec-form
+                    `(alist-of (member :ordinary ,cycle) null
+                               :test equal :min-count 1 :max-count 1)))
     (defproperty receives-valid-alists ((value structural-map))
       (:trials (:normal 10))
       (validp 'structural-map value))
     (let ((valid (every (lambda (value) (validp 'structural-map value))
                         (sample 'structural-map :count 10 :seed 1))))
       (ok valid))
-    (ok (eq :passed (property-result-status (run-property 'receives-valid-alists :seed 1)))))
-  (let ((cycle (list :cycle)))
-    (setf (cdr cycle) cycle)
+    (ok (eq :passed (property-result-status (run-property 'receives-valid-alists :seed 1))))
     (dolist (test '(equal equalp))
       (let ((form `(alist-of (member ,cycle) null :test ,test)))
         (ok (handler-case (progn (sample-form `(,@form :min-count 1) :count 1 :seed 1) nil)
