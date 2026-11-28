@@ -234,15 +234,23 @@ standard handler keeps it."))
            :documentation "Why the value was refused when its type alone does not say,
 or NIL."))
   (:report (lambda (condition stream)
-             ;; A compound expected type would otherwise be pretty-printed across
-             ;; lines at the column the message has reached.
              (with-bounded-printing (:one-line t)
-               (format stream "~S was given ~S as ~S, which is not of type ~S~@[: ~A~]."
-                       (invalid-argument-operator condition)
-                       (abbreviate-for-print (type-error-datum condition))
-                       (invalid-argument-argument condition)
-                       (type-error-expected-type condition)
-                       (invalid-argument-reason condition)))))
+               (let ((report
+                       (format nil "~S was given ~S as ~S, which is not of type ~S~@[: ~A~]."
+                               (abbreviate-for-print (invalid-argument-operator condition))
+                               (abbreviate-for-print (type-error-datum condition))
+                               (abbreviate-for-print (invalid-argument-argument condition))
+                               (abbreviate-for-print (type-error-expected-type condition))
+                               (abbreviate-for-print (invalid-argument-reason condition)))))
+                 ;; Even without pretty printing, data can contain literal line breaks.
+                 (write-string
+                  (nsubstitute-if
+                   #\Space (lambda (character)
+                             (let ((code (char-code character)))
+                               (or (char= character #\Newline)
+                                   (< code 32) (member code '(127 133 8232 8233)))))
+                   report)
+                  stream)))))
   (:documentation "Signalled when a public operator is called with an argument of the wrong type.
 
 Inherits from both roots, as UNBOUND-TARGET does: a caller trapping the framework

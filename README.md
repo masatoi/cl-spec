@@ -1325,7 +1325,19 @@ explain:
   interval's width. Denominators can grow with the endpoints and interval width.
 - Built-in numeric shrinking preserves the declared type and bounds and keeps
   the magnitude within that of the original value. Real ranges preserve the
-  floating-point format of float candidates.
+  floating-point format of float candidates. Run this one-trial example on
+  SBCL with `cl-spec/check-it` loaded.
+
+  ```lisp
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defproperty negative-real ((n (range real 2/3 10/3)))
+      (:trials (:normal 1))
+      (< n 0))
+    (let ((result (cl-spec:run-property 'negative-real :seed 42)))
+      (list (cl-spec:property-result-counterexample result)
+            (cl-spec:property-result-shrunk-counterexample result))))
+  ;; => ((N 2.664214) (N 1.0))
+  ```
 - Other types such as `number`, `cons`, `t`, `hash-table` and `(vector integer 2)`
   signal `generator-unavailable` with kind `:unsupported-type` and name the
   type. Attach a custom generator with `defgenerator` and `(:generator NAME)`
@@ -1382,9 +1394,6 @@ explain:
   between them, as validation reads them: `(range integer 1/2 7/2)` draws 1, 2
   and 3. A range that admits nothing — no integer between its endpoints, or a
   minimum above its maximum — signals `generator-unavailable`.
-- A counterexample over `(range real ...)`, or any other real valued
-  argument, does not shrink: check-it's shrinker treats reals as a
-  non-discrete search space and returns them unchanged.
 - `member` compares with `eql`, so a value generated from it is one of the
   literal objects written in the spec: for a string, list or array literal there
   is no other object that satisfies the spec. Two consequences follow. A target

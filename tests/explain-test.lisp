@@ -298,6 +298,19 @@
   (let ((text (rendered-explanation '(and list (list-of integer :min-length 2)) nil)))
     (ok (search "too few elements (got 0, minimum 2)" text))))
 
+(deftest explain-keeps-collection-reasons-in-or-branches
+  (testing "the collection detail is indented under the branch that reported it"
+    (let ((text (rendered-explanation '(or (list-of integer :min-length 2) string) '(1))))
+      (ok (search (format nil "  no branch matched~%~
+                              ~4T✗ (:LIST-OF (:TYPE INTEGER) :MIN-LENGTH 2)~%~
+                              ~6T✗ too few elements (got 1, minimum 2)~%~
+                              ~4T✗ STRING~%")
+                  text))))
+  (testing "ordinary type failures still show one line per branch"
+    (let ((text (rendered-explanation '(or integer string) #\a)))
+      (ok (search (format nil "  no branch matched~%    ✗ INTEGER~%    ✗ STRING~%")
+                  text)))))
+
 (defun deeply-nested-list (depth)
   "Return a list nested DEPTH levels deep around the integer 0."
   (let ((value 0))

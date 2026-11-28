@@ -1120,8 +1120,11 @@ optionsは`:test`（`eq`・`eql`・`equal`・`equalp`、省略時`eql`）、`:mi
 `spec-data`は`:test`、既定値でないときの`:min-count`・`:max-count`、
 `:key-child-index 0`・`:value-child-index 1`を返す。digestは`:test`とcount制約を含む。
 
-check-it backendは、エントリ数を`[min-count, min(max-count, max(*list-size*, min-count))]`
-から引く。`*list-size*`はcheck-itのコレクション長の設定である。Kがcustom generatorに分布を委ねていればその生成器から引く。そうでなく
+check-it backendは、§9と同じく、エントリ数を
+`[min-count, min(max-count, min-count + *list-size*)]`から引く。
+`:max-count`が無制限なら上限は`min-count + *list-size*`である。例えば
+`*list-size*`が20で`:min-count`が25なら、上限の指定がなければ25から45の範囲で抽選する。
+Kがcustom generatorに分布を委ねていればその生成器から引く。そうでなく
 有限domainを持てば（整数rangeまたは列挙可能）、宣言した`:test`で重複を除いた
 domainから重複なしで抽選し、domainが`:min-count`未満なら`generator-unavailable`
 とする。ただし`:test eq`では整数rangeと、数または文字を含む列挙domainを完全な

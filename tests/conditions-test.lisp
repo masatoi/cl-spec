@@ -391,6 +391,45 @@ compile this file rather than let the call reach the entry point."
     (ok (typep condition 'invalid-argument))
     (ok (not (find #\Newline (princ-to-string condition))))))
 
+(deftest an-invalid-argument-report-keeps-explicit-line-breaks-on-one-line
+  (let* ((value (format nil "one~%two"))
+         (condition (refusal-of (lambda () (cl-spec/src/generator:sample
+                                          'integer :count value :seed 42))))
+         (report (princ-to-string condition)))
+    (ok (typep condition 'invalid-argument))
+    (ok (eq (type-error-datum condition) value))
+    (ok (eq (invalid-argument-argument condition) :count))
+    (ok (search "one" report))
+    (ok (search "two" report))
+    (ok (search "(INTEGER 0 *)" report))
+    (ok (not (find #\Newline report)))))
+
+(deftest an-invalid-argument-report-abbreviates-an-unknown-runner-option
+  (let* ((option (make-symbol (make-string 1100 :initial-element #\X)))
+         (condition (refusal-of (lambda () (run-property 'unknown-property option t))))
+         (report (princ-to-string condition)))
+    (ok (typep condition 'invalid-argument))
+    (ok (eq (type-error-datum condition) option))
+    (ok (eq (invalid-argument-argument condition) option))
+    (ok (search "(MEMBER :PROFILE :SEED :OPTIONS :REGISTRY)" report))
+    (ok (search "it is not a keyword argument of this operator" report))
+    (ok (not (search (symbol-name option) report)))
+    (ok (search "#<SYMBOL whose name has 1100 characters" report))))
+
+(deftest an-invalid-argument-report-abbreviates-the-operator-expected-type-and-reason
+  (let* ((operator (make-symbol (make-string 1101 :initial-element #\X)))
+         (expected (list 'eql (make-symbol (make-string 1102 :initial-element #\Y))))
+         (reason (concatenate 'string (format nil "one~%two")
+                              (make-string 1100 :initial-element #\Z)))
+         (condition (make-condition 'invalid-argument :operator operator :datum nil
+                                    :argument :input :expected-type expected :reason reason))
+         (report (princ-to-string condition)))
+    (ok (search "#<SYMBOL whose name has 1101 characters" report))
+    (ok (search "(EQL #<SYMBOL whose name has 1102 characters" report))
+    (ok (search "#<STRING of 1107 characters" report))
+    (ok (not (find #\Newline report)))
+    (ok (eq (type-error-expected-type condition) expected))))
+
 (deftest budget-exhaustion-has-its-own-kind-and-names-the-argument
   (let ((cl-spec/src/registry:*registry* (cl-spec/src/registry:make-hash-table-registry)))
     (eval '(cl-spec/src/dsl:defproperty exhausting-property

@@ -21,7 +21,11 @@ This example uses only the core system and leaves the current registry untouched
 
 ```lisp
 (asdf:load-system :cl-spec)
+```
 
+Check one call against a contract with two declared cases.
+
+```lisp
 (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
   (cl-spec:defspec-function identity
     (:args (x integer))
@@ -29,11 +33,10 @@ This example uses only the core system and leaves the current registry untouched
       (:nonnegative (:when (>= x 0)) (:returns integer))
       (:negative (:when (< x 0)) (:returns integer))))
   (let* ((result (cl-spec:check-call 'identity '(3)))
-         (assessment
-           (cl-spec:assess-evidence
-            result
-            '(:policy-version 1
-              :requirements ((:kind :all-declared-cases :min-checked 1))))))
+         (policy '(:policy-version 1
+                   :requirements ((:kind :all-declared-cases :min-checked 1))))
+         (assessment (cl-spec:assess-evidence result policy)))
+    (cl-spec:format-check-summary result :policy policy :stream *standard-output*)
     (list (getf assessment :execution-status)
           (getf assessment :assessment)
           (getf assessment :gaps))))
@@ -48,18 +51,11 @@ not change this result's evidence.
 
 ## A single line for the REPL or CI
 
-Pass the saved result and the same explicit policy to `format-check-summary`.
-For the `identity` check above the result is this string:
+The example passes the saved result and policy to `format-check-summary`,
+which prints one line.
 
 ```text
 IDENTITY passed | evidence insufficient | case NEGATIVE checked 0 of 1
-```
-
-```lisp
-(cl-spec:format-check-summary
- result :policy '(:policy-version 1
-                  :requirements ((:kind :all-declared-cases :min-checked 1)))
- :stream *standard-output*)
 ```
 
 The default returns a string. An output stream (or T for standard output)
