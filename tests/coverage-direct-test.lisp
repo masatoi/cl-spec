@@ -71,6 +71,43 @@
       (ok (= 1 (getf row :not-applicable-trials)))
       (ok (= 0 (count-bucket data :field-presence :checked :absent))))))
 
+(defvar *optional-memo-calls* 0)
+
+(defun optional-memo-target (payload)
+  (declare (ignore payload))
+  (incf *optional-memo-calls*)
+  1)
+
+(deftest direct-coverage-reports-an-unused-unresolved-field
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function optional-memo-target
+      (:args (payload (plist (:optional (:memo unresolved-memo-spec)))))
+      (:returns integer))
+    (dolist (coverage '(nil (:mode :observe)))
+      (let ((*optional-memo-calls* 0) (report nil))
+        (ok (eq :passed
+                (handler-case
+                    (let ((result (cl-spec:check-call 'optional-memo-target '(nil)
+                                                      :coverage coverage)))
+                      (setf report (coverage-data result))
+                      (cl-spec:call-check-result-status result))
+                  (cl-spec:unknown-spec () :unknown-spec))))
+        (ok (= 1 *optional-memo-calls*))
+        (when coverage
+          (let ((schema (getf report :schema)))
+            (ok (eq :partial (getf schema :discovery)))
+            (ok (equal '((:path (payload :memo) :reason :unresolved-reference))
+                       (getf schema :unexpanded))))
+          (ok (eql 1 (count-bucket report :field-presence :checked :absent))))
+        (ok (eq 'unresolved-memo-spec
+                (handler-case
+                    (progn
+                      (cl-spec:check-call 'optional-memo-target '((:memo 1)) :coverage coverage)
+                      nil)
+                  (cl-spec:unknown-spec (condition)
+                    (cl-spec:unknown-spec-name condition)))))
+        (ok (= 1 *optional-memo-calls*))))))
+
 (deftest fixture-coverage-waits-for-cleanup-and-keeps-input-space
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)) (cleanup-error nil))
     (cl-spec:defspec-function identity

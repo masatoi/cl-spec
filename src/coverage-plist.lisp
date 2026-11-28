@@ -10,6 +10,7 @@
                 #:field-spec #:plist-spec #:field-spec-fields #:field-spec-closed-p
                 #:field-key #:field-value-spec #:field-required-p #:plist-structure-error)
   (:import-from #:cl-spec/src/utils/numbers #:finite-real-p)
+  (:import-from #:cl-spec/src/conditions #:unknown-spec)
   (:import-from #:cl-spec/src/resolve #:resolve-spec)
   (:export #:plist-coverage-schema #:observe-dimension #:*plist-observation-indexes*))
 (in-package #:cl-spec/src/coverage-plist)
@@ -46,9 +47,11 @@
                  ((> depth depth-limit) (omit (cons name path) :depth-limit))
                  ((member node ancestors :test #'eq) (omit (cons name path) :recursive-reference))
                  ((typep node 'reference-spec)
-                  (walk (resolve-spec (reference-spec-target node) registry) name path
-                        (cons node ancestors) (1+ depth)
-                        (and targetable (null (spec-generator-name node)))))
+                  (handler-case (resolve-spec (reference-spec-target node) registry)
+                    (unknown-spec () (omit (cons name path) :unresolved-reference))
+                    (:no-error (target)
+                      (walk target name path (cons node ancestors) (1+ depth)
+                            (and targetable (null (spec-generator-name node)))))))
                  ((and path (typep node 'range-spec))
                   (multiple-value-bind (lo hi) (integer-boundaries node)
                     (if (and lo (<= lo hi))
