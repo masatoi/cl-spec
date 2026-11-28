@@ -68,6 +68,21 @@
       (ok (= 2 *setups* *cleanups* *calls*))
       (ok (not (eq (first *objects*) (second *objects*)))))))
 
+(deftest empty-symbol-name-can-bind-a-fixture-recipe
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (ok (eq :passed
+            (handler-case
+                (progn
+                  (cl-spec:defspec-function identity
+                    (:args (value integer))
+                    (:fixture (:isolation :fresh) (:version 1)
+                              (:recipe (|| integer))
+                              (:setup (context) (list ||))
+                              (:cleanup (context) nil))
+                    (:returns (member 7)))
+                  (getf (fixture-data (cl-spec:check-fixture 'identity 7)) :status))
+              (error (condition) (type-of condition)))))))
+
 (deftest fixture-state-violation-retains-identity
   (with-contract
     (let* ((*mode* :missing-update)
