@@ -1092,16 +1092,36 @@ descriptor, which is why the common cases are unwrapped here."
      (format nil "too many entries (got ~D, maximum ~D)"
              (getf datum :actual-count) (getf datum :maximum-count)))))
 
-(defun print-explain-error (datum stream indent &optional expected-already-printed-p)
-  "Print one structured error DATUM to STREAM, indented to column INDENT."
+(defun print-collection-error (datum stream indent &optional expected-already-printed-p)
+  "Print a recorded collection violation and return true if DATUM describes one."
   (let ((detail (collection-error-detail datum)))
     (when detail
-      (return-from print-explain-error
-        (format stream "~vT✗ ~A~@[ at ~S~]~@[ for ~A~]~%"
-                indent detail
-                (abbreviate-for-print (getf datum :path))
-                (unless expected-already-printed-p
-                  (format-expected (abbreviate-for-print (getf datum :expected))))))))
+      (format stream "~vT✗ ~A~@[ at ~S~]~@[ for ~A~]~%"
+              indent detail
+              (abbreviate-for-print (getf datum :path))
+              (unless expected-already-printed-p
+                (format-expected (abbreviate-for-print (getf datum :expected)))))
+      t)))
+
+(defun print-branch-collection-errors (branch stream indent)
+  "Print the collection violations recorded under BRANCH at column INDENT."
+  (let ((expected (getf branch :expected))
+        ;; Memoized reference checks can share a datum among nested alternatives.
+        (seen (make-hash-table :test #'eq)))
+    (labels ((visit (datum)
+               (unless (gethash datum seen)
+                 (setf (gethash datum seen) t)
+                 (print-collection-error datum stream indent
+                                         (equal (getf datum :expected) expected))
+                 (mapc #'visit (getf datum :errors))
+                 (dolist (nested (getf datum :branches))
+                   (mapc #'visit (getf nested :errors))))))
+      (mapc #'visit (getf branch :errors)))))
+
+(defun print-explain-error (datum stream indent &optional expected-already-printed-p)
+  "Print one structured error DATUM to STREAM, indented to column INDENT."
+  (when (print-collection-error datum stream indent expected-already-printed-p)
+    (return-from print-explain-error))
   (when (and expected-already-printed-p
              (not (member (getf datum :kind) +field-structure-error-kinds+)))
     (return-from print-explain-error))
@@ -1146,7 +1166,9 @@ descriptor, which is why the common cases are unwrapped here."
     (:no-branch-matched
      (format stream "~vTno branch matched~%" indent)
      (dolist (branch (getf datum :branches))
-       (format stream "~vT✗ ~A~%" (+ indent 2) (format-expected (getf branch :expected)))))
+       (format stream "~vT✗ ~A~%" (+ indent 2)
+               (format-expected (abbreviate-for-print (getf branch :expected))))
+       (print-branch-collection-errors branch stream (+ indent 4))))
     (t
      (format stream "~vT✗ ~A~@[ at ~S~]~%"
              indent

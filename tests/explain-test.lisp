@@ -298,6 +298,44 @@
   (let ((text (rendered-explanation '(and list (list-of integer :min-length 2)) nil)))
     (ok (search "too few elements (got 0, minimum 2)" text))))
 
+(deftest explain-keeps-collection-reasons-in-or-branches
+  (testing "the collection detail is indented under the branch that reported it"
+    (let ((text (rendered-explanation '(or (list-of integer :min-length 2) string) '(1))))
+      (ok (search (format nil "  no branch matched~%~
+                              ~4T✗ (:LIST-OF (:TYPE INTEGER) :MIN-LENGTH 2)~%~
+                              ~6T✗ too few elements (got 1, minimum 2)~%~
+                              ~4T✗ STRING~%")
+                  text))))
+  (testing "ordinary type failures still show one line per branch"
+    (let ((text (rendered-explanation '(or integer string) #\a)))
+      (ok (search (format nil "  no branch matched~%    ✗ INTEGER~%    ✗ STRING~%")
+                  text)))))
+
+(deftest explain-keeps-collection-reasons-in-or-conjunctions
+  (let ((text (rendered-explanation '(or (and list (list-of integer :min-length 2)) string)
+                                    '(1))))
+    (ok (search (format nil "~4T✗ (:AND (:TYPE LIST) (:LIST-OF (:TYPE INTEGER) :MIN-LENGTH 2))~%~
+                            ~6T✗ too few elements (got 1, minimum 2) for ~
+                            (:LIST-OF (:TYPE INTEGER) :MIN-LENGTH 2)~%~
+                            ~4T✗ STRING~%")
+                text))))
+
+(deftest explain-keeps-collection-reasons-in-nested-or-branches
+  (testing "the collection detail belongs to the outer branch containing it"
+    (let ((text (rendered-explanation '(or (or string (list-of integer :min-length 2)) symbol)
+                                      '(1))))
+      (ok (search (format nil "~4T✗ (:OR (:TYPE STRING) (:LIST-OF (:TYPE INTEGER) :MIN-LENGTH 2))~%~
+                              ~6T✗ too few elements (got 1, minimum 2) for ~
+                              (:LIST-OF (:TYPE INTEGER) :MIN-LENGTH 2)~%~
+                              ~4T✗ SYMBOL~%")
+                  text))))
+  (testing "nested type-only failures keep the same summary"
+    (let ((text (rendered-explanation '(or (or integer string) symbol) '(1))))
+      (ok (search (format nil "  no branch matched~%~
+                              ~4T✗ (:OR (:TYPE INTEGER) (:TYPE STRING))~%~
+                              ~4T✗ SYMBOL~%")
+                  text)))))
+
 (defun deeply-nested-list (depth)
   "Return a list nested DEPTH levels deep around the integer 0."
   (let ((value 0))
