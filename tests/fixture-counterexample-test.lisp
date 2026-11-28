@@ -138,6 +138,27 @@
         ;; Not :MISSING-SHRUNK-EVIDENCE: there is no failure to have shrunk.
         (ok (eq :not-failure-evidence (artifact-refusal generated :shrunk)))))))
 
+(deftest fixture-generation-exhaustion-is-refused-as-incomplete-lifecycle
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function identity
+      (:args (value integer))
+      (:fixture (:isolation :fresh) (:version 1)
+                (:recipe (recipe (and (range integer 1 1) (satisfies evenp))))
+                (:setup (context) (list recipe))
+                (:cleanup (context) nil))
+      (:returns integer))
+    (let* ((result (cl-spec:check-function 'identity :trials 1 :seed 4
+                                           :options '(:generation-budget 2)))
+           (data (cl-spec:result-data result)))
+      (ok (eq :error (getf data :status)))
+      (ok (zerop (getf data :trials)))
+      (ok (eq :generation-budget-exhausted (getf data :failure-reason)))
+      (ok (null (getf data :run-error)))
+      (ok (eq :fixture-lifecycle-incomplete
+              (handler-case (progn (cl-spec:make-counterexample-artifact result) nil)
+                (cl-spec:invalid-counterexample-artifact (condition)
+                  (cl-spec:invalid-counterexample-artifact-reason condition))))))))
+
 (deftest cleanup-error-is-not-persistable
   (with-contract
     (let* ((*mode* :cleanup-error)

@@ -370,9 +370,12 @@ and status."
       (reject-artifact :incomplete-fixture-definition))
     (when (and (not direct) (property-result-run-error result))
       (reject-artifact :fixture-lifecycle-incomplete))
+    ;; Generation can end in :ERROR without a trial or a run-error observation.
     ;; Before the selection check: a passed run has no failure to have shrunk.
     (unless (and original (observation-failure-p original))
-      (reject-artifact :not-failure-evidence))
+      (reject-artifact (if (and (not direct) (eq :error (property-result-status result)))
+                           :fixture-lifecycle-incomplete
+                           :not-failure-evidence)))
     (when (and (eq choice :shrunk) (null shrunk))
       (reject-artifact :missing-shrunk-evidence))
     (labels ((optional-data (value field)
