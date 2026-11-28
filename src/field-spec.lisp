@@ -10,7 +10,7 @@
            #:field-spec #:field-spec-fields #:field-spec-closed-p
            #:keyed-field-spec #:field-key-test
            #:key-test-designator #:key-test-designator-p #:key-test-name
-           #:key-test-function
+           #:key-test-function #:key-contains-cycle-p
            #:alist-spec #:alist-structure-error
            #:hash-table-spec #:hash-table-structure-error
            #:object-spec #:object-spec-class-name

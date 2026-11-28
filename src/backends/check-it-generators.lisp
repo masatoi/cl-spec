@@ -34,6 +34,7 @@
   (:import-from #:cl-spec/src/field-spec
                 #:plist-spec #:alist-spec #:hash-table-spec #:object-spec
                 #:field-spec-fields #:field-key-test #:key-test-name #:key-test-function
+                #:key-contains-cycle-p
                 #:field-key #:field-value-spec #:field-required-p)
   (:import-from #:cl-spec/src/tagged-union
                 #:tagged-union-spec #:tagged-union-branches #:branch-spec #:branch-name)
@@ -1296,8 +1297,8 @@ domain would silently replace it."
                                             (deferred-generator element context
                                                                 :element)))))))
 
-(defparameter *map-key-collision-limit* 8
-  "Consecutive key collisions after which a map holding MIN-COUNT keys stops.
+(defparameter *map-key-rejection-limit* 8
+  "Consecutive rejected key draws after which a map holding MIN-COUNT keys stops.
 
 The first draw for a slot counts, so a slot makes at most this many draws once
 MIN-COUNT is met.  Below MIN-COUNT the slot keeps redrawing until the request's
@@ -1318,6 +1319,9 @@ to shrink with."
              :documentation "Declaration path a denied key-redraw reservation reports.")
    (key-test :initarg :key-test :reader map-generator-key-test
              :documentation "Canonical keyword naming the key comparison.")
+   (key-cycle-test :initarg :key-cycle-test :initform nil :reader map-generator-key-cycle-test
+                   :documentation "Structural test under which circular alist keys are refused.
+NIL when the map does not restrict key cycles.")
    (min-count :initarg :min-count :reader map-generator-min-count)
    (max-count :initarg :max-count :reader map-generator-max-count)
    (key-generator :initarg :key-generator :initform nil :reader map-generator-key-generator
@@ -1382,12 +1386,12 @@ child generators returned."))
   "Draw up to COUNT keys distinct under the key test, as (KEY . KEY-CHILD) pairs.
 
 The first draw for each slot is free.  Every redraw first reserves one candidate
-from the active generation request and records a rejection when it collides
-again, so REJECTIONS never exceeds ATTEMPTS.  Below MIN-COUNT a slot keeps
-redrawing until the reservation signals GENERATION-BUDGET-EXHAUSTED.
+from the active generation request and records a rejection for a duplicate or
+structurally cyclic key, so REJECTIONS never exceeds ATTEMPTS.  Below MIN-COUNT
+a slot keeps redrawing until the reservation signals GENERATION-BUDGET-EXHAUSTED.
 
 Once MIN-COUNT keys are placed every further key is optional.  A slot gives up
-after *MAP-KEY-COLLISION-LIMIT* consecutive collisions, or when no candidate
+after *MAP-KEY-REJECTION-LIMIT* consecutive rejected draws, or when no candidate
 remains -- asked without reserving -- and the whole draw of the slot, its first
 draw included, runs under CALL-DECLINING-ON-EXHAUSTION, so a bounded filter
 inside the key spec that finds the budget spent stops the map with the keys it
@@ -1398,6 +1402,7 @@ wanted, added to it, so a range whose lower bound already sits at the ambient si
 has room; values keep the ambient size."
   (let ((seen (make-hash-table :test (key-test-name (map-generator-key-test generator))))
         (minimum (map-generator-min-count generator))
+        (key-cycle-test (map-generator-key-cycle-test generator))
         (placed nil)
         (placed-count 0)
         (*size* (+ *size* (* 4 count))))
@@ -1405,12 +1410,12 @@ has room; values keep the ambient size."
       (loop while (< placed-count count)
             do (let ((optional-p (>= placed-count minimum)))
                  (flet ((place-one ()
-                          (let ((collisions 0))
+                          (let ((rejected-draws 0))
                             (loop
-                              (let ((redraw-p (plusp collisions)))
+                              (let ((redraw-p (plusp rejected-draws)))
                                 (when redraw-p
                                   (when (and optional-p
-                                             (or (>= collisions *map-key-collision-limit*)
+                                             (or (>= rejected-draws *map-key-rejection-limit*)
                                                  (not (generation-candidate-available-p))))
                                     (return-from drawing))
                                   (reserve-generation-candidate
@@ -1418,9 +1423,10 @@ has room; values keep the ambient size."
                                    (map-generator-key-spec generator)))
                                 (let* ((child (funcall (map-generator-key-generator generator)))
                                        (key (generate child)))
-                                  (if (nth-value 1 (gethash key seen))
+                                  (if (or (key-contains-cycle-p key key-cycle-test)
+                                          (nth-value 1 (gethash key seen)))
                                       (progn (when redraw-p (record-generation-rejection))
-                                             (incf collisions))
+                                             (incf rejected-draws))
                                       (progn (setf (gethash key seen) t)
                                              (push (cons key child) placed)
                                              (incf placed-count)
@@ -1478,14 +1484,15 @@ filter's does, so a key redraw always has a budget to reserve from."
              :reason (format nil "the map ~A spec cannot be generated~@[: ~A~]"
                              side (generator-unavailable-reason condition))))))
 
-(defun finite-key-domain (spec context)
+(defun finite-key-domain (spec context key-cycle-test)
   "Return (VALUES ENUMERATED DISTINCT-RANGE) for SPEC's keys, both NIL when keys are drawn.
 
 A custom generator owns its distribution, so a key spec that names one -- even
 under a reference, NULLABLE or OR -- is drawn from it rather than enumerated:
 ENUMERABLE-VALUES answers for a MEMBER node that carries a generator.  An
-enumerated domain is deduplicated again under the map's key test, and a domain
-smaller than MIN-COUNT is refused here, where its size is known exactly.
+enumerated domain first excludes keys that are cyclic under KEY-CYCLE-TEST,
+then deduplicates under the map's key test. A domain smaller than MIN-COUNT
+is refused here, where its size is known exactly.
 
 Under :EQ a finite integer range, or an enumerated domain holding a number or a
 character, is not the complete key set: EQ distinguishes EQL copies of those
@@ -1515,27 +1522,38 @@ GENERATION-BUDGET-EXHAUSTED, never in a claim that the spec is unsatisfiable."
                           (and eq-p (some (lambda (key) (or (numberp key) (characterp key)))
                                           keys)))
                       (values nil nil)
-                      (let ((distinct (remove-duplicates
-                                       keys :test (key-test-function (map-spec-key-test spec)))))
+                      (let* ((admissible (if key-cycle-test
+                                             (remove-if (lambda (key)
+                                                          (key-contains-cycle-p key key-cycle-test))
+                                                        keys)
+                                             keys))
+                             (distinct (remove-duplicates
+                                        admissible
+                                        :test (key-test-function (map-spec-key-test spec)))))
                         (when (< (length distinct) minimum) (refuse (length distinct)))
                         (values (coerce distinct 'vector) nil))))))))))
 
 (defun compile-map-generator (spec context class)
   "Compile a generator for the homogeneous map SPEC as an instance of CLASS."
-  (let ((key-spec (map-spec-key-spec spec))
-        (value-spec (map-spec-value-spec spec))
-        (minimum (map-spec-min-count spec))
-        (maximum (map-spec-max-count spec)))
+  (let* ((key-spec (map-spec-key-spec spec))
+         (value-spec (map-spec-value-spec spec))
+         (key-test (map-spec-key-test spec))
+         (key-cycle-test (when (and (typep spec 'alist-of-spec)
+                                    (member key-test '(:equal :equalp)))
+                           key-test))
+         (minimum (map-spec-min-count spec))
+         (maximum (map-spec-max-count spec)))
     (flet ((build (&rest initargs)
              (apply #'make-instance class
-                    :key-spec key-spec :key-test (map-spec-key-test spec)
+                    :key-spec key-spec :key-test key-test :key-cycle-test key-cycle-test
                     :key-path (declaration-path :map-key)
                     :min-count minimum :max-count maximum initargs)))
       (if (eql maximum 0)
           ;; No entry can be drawn, so neither child need compile: the empty map
           ;; is the only admissible value.
           (build :enumerated (vector))
-          (multiple-value-bind (enumerated distinct-range) (finite-key-domain spec context)
+          (multiple-value-bind (enumerated distinct-range)
+              (finite-key-domain spec context key-cycle-test)
             (let* ((sampled-p (or enumerated distinct-range))
                    ;; Compiling each drawn child once, eagerly, raises
                    ;; *REQUIRED-SIZE* to its bounds and refuses an ungeneratable
@@ -1567,9 +1585,10 @@ GENERATION-BUDGET-EXHAUSTED, never in a claim that the spec is unsatisfiable."
 TEST returns NIL while a candidate still fails the property, so a candidate
 replaces the current draw exactly when it is valid and still failing.  Some
 check-it shrinkers return an untested transformed value, so only a value or key
-the callback observed is kept; one its child spec rejects, and a key that
-collides with another under the key test, is refused before the callback runs."
+the callback observed is kept. Values the child spec rejects and keys that are
+cyclic under the structural test or collide are refused before the callback runs."
   (let ((minimum (map-generator-min-count generator))
+        (key-cycle-test (map-generator-key-cycle-test generator))
         (same-key-p (key-test-function (map-generator-key-test generator))))
     (labels ((entries () (map-generator-entries generator))
              (try (entries)
@@ -1608,11 +1627,12 @@ collides with another under the key test, is refused before the callback runs."
               do (shrink-part index child (map-generator-key-validator generator)
                               (lambda (index key)
                                 (let ((current (entries)))
-                                  (unless (loop for other in current
-                                                for position from 0
-                                                thereis (and (/= position index)
-                                                             (funcall same-key-p key
-                                                                      (map-entry-key other))))
+                                  (unless (or (key-contains-cycle-p key key-cycle-test)
+                                              (loop for other in current
+                                                    for position from 0
+                                                    thereis (and (/= position index)
+                                                                 (funcall same-key-p key
+                                                                          (map-entry-key other)))))
                                     (let ((entry (copy-map-entry (nth index current))))
                                       (setf (map-entry-key entry) key)
                                       (replace-nth current index entry)))))))

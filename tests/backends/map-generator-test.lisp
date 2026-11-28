@@ -88,6 +88,53 @@
             (progn (sample-form '(alist-of (range integer 0 4) null :min-count 6) :count 1) nil)
           (generator-unavailable () t)))))
 
+(deftest finite-alist-key-domains-exclude-cyclic-keys
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec structural-map
+      (alist-of (member :ordinary #1=(x . #1#)) null :test equal :min-count 1 :max-count 1))
+    (defproperty receives-valid-alists ((value structural-map))
+      (:trials (:normal 10))
+      (validp 'structural-map value))
+    (let ((valid (every (lambda (value) (validp 'structural-map value))
+                        (sample 'structural-map :count 10 :seed 1))))
+      (ok valid))
+    (ok (eq :passed (property-result-status (run-property 'receives-valid-alists :seed 1)))))
+  (let ((cycle (list :cycle)))
+    (setf (cdr cycle) cycle)
+    (dolist (test '(equal equalp))
+      (let ((form `(alist-of (member ,cycle) null :test ,test)))
+        (ok (handler-case (progn (sample-form `(,@form :min-count 1) :count 1 :seed 1) nil)
+              (generator-unavailable () t)))
+        (let ((empty (every #'null (sample-form form :count 10 :seed 1))))
+          (ok empty))))
+    (let* ((spec (normalize-spec-form
+                  `(alist-of (member ,cycle) null :test eql :min-count 1 :max-count 1)))
+           (valid (every (lambda (value) (and (eq (caar value) cycle) (validp spec value)))
+                         (sample spec :count 10 :seed 1))))
+      (ok valid))))
+
+(deftest cyclic-alist-key-draws-use-the-redraw-budget
+  (let ((*registry* (make-hash-table-registry))
+        (cycle (list :cycle)))
+    (setf (cdr cycle) cycle)
+    (defgenerator cyclic-key-script () (pop *scripted-keys*))
+    (defspec scripted-cyclic-key (or symbol cons) (:generator cyclic-key-script))
+    (let ((spec (normalize-spec-form
+                 '(alist-of scripted-cyclic-key null :test equal :min-count 1 :max-count 1))))
+      (let ((*scripted-keys* (list cycle cycle :ordinary)))
+        (multiple-value-bind (values report) (sample spec :count 1 :seed 1 :generation-budget 2)
+          (let ((ordinary (eq :ordinary (caaar values))))
+            (ok ordinary))
+          (ok (= 2 (getf report :attempts)))
+          (ok (= 1 (getf report :rejections)))))
+      (let ((*scripted-keys* (list cycle cycle cycle)))
+        (ok (handler-case (progn (sample spec :count 1 :seed 1 :generation-budget 2) nil)
+              (generation-budget-exhausted (condition)
+                (and (= 2 (generation-budget-exhausted-attempts condition))
+                     (= 2 (generation-budget-exhausted-rejections condition))
+                     (equal '(:value :map-key)
+                            (generation-budget-exhausted-path condition))))))))))
+
 (deftest drawn-keys-are-distinct-under-the-test
   (ok (every (lambda (alist) (distinct-under-p (alist-keys alist) #'equal))
              (sample-form '(alist-of string integer :test equal) :count 50 :seed 2)))
