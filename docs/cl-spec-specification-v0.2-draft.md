@@ -1123,22 +1123,24 @@ optionsは`:test`（`eq`・`eql`・`equal`・`equalp`、省略時`eql`）、`:mi
 check-it backendは、エントリ数を`[min-count, min(max-count, max(*list-size*, min-count))]`
 から引く。`*list-size*`はcheck-itのコレクション長の設定である。Kがcustom generatorに分布を委ねていればその生成器から引く。そうでなく
 有限domainを持てば（整数rangeまたは列挙可能）、宣言した`:test`で重複を除いた
-domainから重複なしで抽選し、domainが`:min-count`未満なら`generator-unavailable`
-とする。ただし`:test eq`では整数rangeと、数または文字を含む列挙domainを完全な
+domainから重複なしで抽選する。`alist-of`では`:test equal`・`:test equalp`で
+構造検査が拒否する循環キーを比較前に除外する。残るdomainが`:min-count`未満なら
+`generator-unavailable`とする。ただし`:test eq`では整数rangeと、数または文字を含む列挙domainを完全な
 キー集合とみなさない（EQはEQLなコピーを区別する）ので、これらのキーは引き直す
-経路で抽選する。それ以外はKの生成器から引き、`:test`で衝突したら引き直す。
+経路で抽選する。それ以外はKの生成器から引き、`:test`で衝突するか`alist-of`の
+構造検査がキーの循環を拒否したら引き直す。
 キーの抽選中はcheck-itの`*size*`に求めるキー数の4倍を加えて広げ、値の生成には
 周囲の`*size*`を使う。各枠の最初の抽選は
 予算を消費せず、引き直しは1回ごとにgeneration requestの候補を1単位予約し、
-衝突した引き直しだけを棄却として数える。`:min-count`を満たした後は、8回続けて
-衝突するか予算が残っていなければ、予約せずに少ないエントリ数で確定する。
+重複または循環で拒否した引き直しを棄却として数える。`:min-count`を満たした後は、
+8回続けてキーが拒否されるか予算が残っていなければ、予約せずに少ないエントリ数で確定する。
 `:min-count`に届く前に予算が尽きれば`generation-budget-exhausted`となる。
 `hash-table-of`は宣言したtestの新しいtable、`alist-of`は新しいlistを毎回返すが、
 キーと値は子の生成器が返したオブジェクトであり、その独立性は生成器とfixtureの責務
 である。対象関数が生成された`hash-table-of`の値を書き換えても、現在の反例の記録は
 hash tableを同一性で保持するため検出しない（フィールド付き`hash-table`と同じ既存の
 制約）。縮小はエントリ削除（`:min-count`まで）、値の縮小、引いたキーの縮小の順に行い、
-子specに違反する候補と`:test`で衝突するキーは採用しない。
+子specに違反する候補、`:test`で衝突するキー、`alist-of`の構造検査が拒否する循環キーは採用しない。
 check-itの文字列縮小器はcallbackへ文字のlistを渡すため、文字列のキーと値は
 縮小されない（フィールド付きspecやlength制約付きコレクションの要素と同じ既存の
 制約）。
