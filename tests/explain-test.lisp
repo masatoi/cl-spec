@@ -255,6 +255,40 @@
     (setf (cdr (last cells)) cells)
     cells))
 
+(defun rendered-explanation (form value)
+  "Return the EXPLAIN output for VALUE against FORM."
+  (with-output-to-string (stream)
+    (explain (normalize-spec-form form) value :stream stream)))
+
+(deftest explain-renders-sequence-violations
+  (testing "dotted and circular lists report why their structure is invalid"
+    (ok (search "not a proper list" (rendered-explanation '(list-of integer) '(1 . 2))))
+    (ok (search "not a proper list"
+                (rendered-explanation '(list-of integer) (circular-list-of-integers)))))
+  (testing "length errors report the actual length and the violated bound"
+    (ok (search "too few elements (got 0, minimum 2)"
+                (rendered-explanation '(list-of integer :min-length 2) nil)))
+    (ok (search "too many elements (got 3, maximum 2)"
+                (rendered-explanation '(vector-of integer :max-length 2) #(1 2 3)))))
+  (testing "duplicates report the original index and the repeated element's path"
+    (ok (search "duplicate element (first seen at index 0) at (1)"
+                (rendered-explanation '(list-of integer :unique t) '(3 3)))))
+  (testing "a tuple length mismatch reports the actual length and arity"
+    (ok (search "wrong tuple length (got 1, expected 2)"
+                (rendered-explanation '(tuple integer string) '(1))))))
+
+(deftest explain-renders-map-count-violations
+  (ok (search "too few entries (got 0, minimum 2)"
+              (rendered-explanation '(hash-table-of keyword integer :min-count 2)
+                                    (make-hash-table))))
+  (ok (search "too many entries (got 2, maximum 1)"
+              (rendered-explanation '(alist-of keyword integer :max-count 1)
+                                    '((:one . 1) (:two . 2))))))
+
+(deftest explain-keeps-collection-reasons-in-conjunctions
+  (let ((text (rendered-explanation '(and list (list-of integer :min-length 2)) nil)))
+    (ok (search "too few elements (got 0, minimum 2)" text))))
+
 (defun deeply-nested-list (depth)
   "Return a list nested DEPTH levels deep around the integer 0."
   (let ((value 0))

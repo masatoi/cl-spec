@@ -1068,8 +1068,41 @@ descriptor, which is why the common cases are unwrapped here."
     (:failed "✗")
     (:unchecked "·")))
 
-(defun print-explain-error (datum stream indent)
+(defun collection-error-detail (datum)
+  "Return the collection violation described by DATUM, or NIL for other errors."
+  (case (getf datum :kind)
+    (:not-a-list "not a proper list")
+    (:too-short
+     (format nil "too few elements (got ~D, minimum ~D)"
+             (getf datum :actual-length) (getf datum :minimum-length)))
+    (:too-long
+     (format nil "too many elements (got ~D, maximum ~D)"
+             (getf datum :actual-length) (getf datum :maximum-length)))
+    (:duplicate-element
+     (format nil "duplicate element (first seen at index ~D)" (getf datum :first-index)))
+    (:wrong-length
+     (format nil "wrong tuple length (got ~D, expected ~D)"
+             (getf datum :actual-length) (getf datum :expected-length)))
+    (:too-few-entries
+     (format nil "too few entries (got ~D, minimum ~D)"
+             (getf datum :actual-count) (getf datum :minimum-count)))
+    (:too-many-entries
+     (format nil "too many entries (got ~D, maximum ~D)"
+             (getf datum :actual-count) (getf datum :maximum-count)))))
+
+(defun print-explain-error (datum stream indent &optional expected-already-printed-p)
   "Print one structured error DATUM to STREAM, indented to column INDENT."
+  (let ((detail (collection-error-detail datum)))
+    (when detail
+      (return-from print-explain-error
+        (format stream "~vT✗ ~A~@[ at ~S~]~@[ for ~A~]~%"
+                indent detail
+                (abbreviate-for-print (getf datum :path))
+                (unless expected-already-printed-p
+                  (format-expected (getf datum :expected)))))))
+  (when (and expected-already-printed-p
+             (not (member (getf datum :kind) +field-structure-error-kinds+)))
+    (return-from print-explain-error))
   (case (getf datum :kind)
     ((:not-a-plist :not-an-alist :not-a-hash-table :bad-association
       :duplicate-key :missing-key :unknown-key :wrong-key-test :unbound-slot)
@@ -1101,20 +1134,13 @@ descriptor, which is why the common cases are unwrapped here."
                indent
                (conjunct-mark (getf conjunct :status))
                (format-expected (getf conjunct :expected))))
-     ;; The checklist line above already rendered the failing conjunct's own
-     ;; descriptor, so recursing into an :ERRORS entry with that same
-     ;; :EXPECTED would print it again -- exactly the case when the failing
-     ;; conjunct is a leaf.  A conjunct that is itself a collection or
-     ;; disjunction reports errors under a different :EXPECTED (an element's,
-     ;; or none at all for a nested :CONJUNCT-FAILED/​:NO-BRANCH-MATCHED), so
-     ;; those still carry real structure and are still printed.
+     ;; The checklist already displays the failing conjunct's descriptor.
      (let* ((failed-conjunct (find :failed (getf datum :conjuncts)
                                    :key (lambda (c) (getf c :status))))
             (failed-expected (getf failed-conjunct :expected)))
        (dolist (child (getf datum :errors))
-         (unless (and (equal (getf child :expected) failed-expected)
-                       (not (member (getf child :kind) +field-structure-error-kinds+)))
-           (print-explain-error child stream (+ indent 2))))))
+         (print-explain-error child stream (+ indent 2)
+                              (equal (getf child :expected) failed-expected)))))
     (:no-branch-matched
      (format stream "~vTno branch matched~%" indent)
      (dolist (branch (getf datum :branches))
