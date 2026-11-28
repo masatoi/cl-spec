@@ -285,6 +285,15 @@
               (rendered-explanation '(alist-of keyword integer :max-count 1)
                                     '((:one . 1) (:two . 2))))))
 
+(deftest explain-abbreviates-wide-collection-bounds
+  (let ((minimum (ash 1 5000))
+        (*print-length* 2))
+    (dolist (form `((list-of integer :min-length ,minimum)
+                    (alist-of keyword integer :min-count ,minimum)))
+      (let ((text (rendered-explanation form nil)))
+        (ok (search "minimum #<INTEGER of 5001 bits>" text))
+        (ok (< (length text) 300))))))
+
 (deftest explain-keeps-collection-reasons-in-conjunctions
   (let ((text (rendered-explanation '(and list (list-of integer :min-length 2)) nil)))
     (ok (search "too few elements (got 0, minimum 2)" text))))

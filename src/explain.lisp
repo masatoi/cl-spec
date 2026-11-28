@@ -1074,7 +1074,8 @@ descriptor, which is why the common cases are unwrapped here."
     (:not-a-list "not a proper list")
     (:too-short
      (format nil "too few elements (got ~D, minimum ~D)"
-             (getf datum :actual-length) (getf datum :minimum-length)))
+             (getf datum :actual-length)
+             (abbreviate-for-print (getf datum :minimum-length))))
     (:too-long
      (format nil "too many elements (got ~D, maximum ~D)"
              (getf datum :actual-length) (getf datum :maximum-length)))
@@ -1085,7 +1086,8 @@ descriptor, which is why the common cases are unwrapped here."
              (getf datum :actual-length) (getf datum :expected-length)))
     (:too-few-entries
      (format nil "too few entries (got ~D, minimum ~D)"
-             (getf datum :actual-count) (getf datum :minimum-count)))
+             (getf datum :actual-count)
+             (abbreviate-for-print (getf datum :minimum-count))))
     (:too-many-entries
      (format nil "too many entries (got ~D, maximum ~D)"
              (getf datum :actual-count) (getf datum :maximum-count)))))
@@ -1099,7 +1101,7 @@ descriptor, which is why the common cases are unwrapped here."
                 indent detail
                 (abbreviate-for-print (getf datum :path))
                 (unless expected-already-printed-p
-                  (format-expected (getf datum :expected)))))))
+                  (format-expected (abbreviate-for-print (getf datum :expected))))))))
   (when (and expected-already-printed-p
              (not (member (getf datum :kind) +field-structure-error-kinds+)))
     (return-from print-explain-error))
