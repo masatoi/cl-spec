@@ -132,6 +132,30 @@
              (saved (deserialize-counterexample-artifact wire)))
         (ok (equal '(:different-failure :unknown) (check-saved-clauses saved)))))))
 
+(deftest recheck-requires-unambiguous-fixed-return-evidence
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '(:bad 1)) (*calls* 0))
+    (cl-spec:defspec-function clause-target (:args) (:returns (values integer integer)))
+    (let* ((artifact (make-counterexample-artifact (check-function 'clause-target :trials 1)))
+           (data (cl-spec:counterexample-artifact-data artifact)))
+      (flet ((check-shapes (shapes expected)
+               (setf (third (getf (getf data :original) :signature)) (copy-tree shapes))
+               (let* ((wire (cl-spec/src/utils/artifact-values:serialize-artifact-value data))
+                      (saved (deserialize-counterexample-artifact wire))
+                      (verdict (check-saved-clauses saved)))
+                 (ok (equal (list :different-failure expected) verdict)))))
+        (check-shapes '((:kind :type-mismatch :tuple-path (0) :tuple-path (1))) :unknown)
+        (check-shapes '((:kind :type-mismatch :tuple-path (1) :tuple-path (0))) :unknown)
+        (check-shapes '((:tuple-path (0 . 1))) :unknown)
+        (check-shapes '((:tuple-path (0 :bad))) :unknown)
+        ;; An extension's unrelated diagnostic fields do not locate the failure.
+        (check-shapes '((:tuple-path (0) :expected :a :expected :b)) :same)
+        (setf *behavior* nil)
+        (check-shapes '((:kind :missing-values :kind :type-mismatch)) :unknown)
+        (check-shapes '((:kind :type-mismatch :kind :missing-values)) :unknown)
+        (setf *behavior* '(:bad :bad))
+        ;; Positions form a set even when stored diagnostics list them in a different order.
+        (check-shapes '((:tuple-path (1)) (:tuple-path (0)) (:tuple-path (1))) :same)))))
+
 (deftest recheck-identifies-the-fixed-arity-clause
   (let ((*registry* (make-hash-table-registry)) (*behavior* nil) (*calls* 0))
     (cl-spec:defspec-function clause-target (:args) (:returns (values integer)))

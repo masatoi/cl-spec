@@ -245,7 +245,8 @@ an integer `:returns` failure can become a `:post` failure. The record then has
   or in the diagnostic for a single return position, can leave the location the same.
 - `:unknown` means either observation lacks an identifiable violated function
   clause. This includes property artifacts, passing or refused rechecks, callback
-  errors and saved postconditions with no recorded form index.
+  errors and saved postconditions with no recorded form index. A malformed
+  fixed-return position or a repeated field used to locate it also yields `:unknown`.
 
 Clause comparison reads recorded evidence and calls no predicates or targets.
 

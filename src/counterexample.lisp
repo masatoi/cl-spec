@@ -414,6 +414,13 @@ and status."
         (validate-fixture-artifact-data data)
         (%make-counterexample-artifact (artifact-record-wire data))))))
 
+(defun shape-field (shape key)
+  "Read a location field from a shape plist, returning :AMBIGUOUS for a repeated key."
+  (let ((keys (list key)))
+    (multiple-value-bind (present value tail) (get-properties shape keys)
+      (when present
+        (if (get-properties (cddr tail) keys) :ambiguous value)))))
+
 (defun fixed-return-clause (shapes)
   "Identify fixed arity or the ordered set of outer return positions that failed."
   (when (finite-list-p shapes)
@@ -422,17 +429,19 @@ and status."
         ;; Artifact readers historically accepted opaque shape details.
         (unless (and (finite-list-p shape) (evenp (length shape)))
           (return-from fixed-return-clause nil))
-        (let ((path (getf shape :tuple-path)))
+        (let ((path (shape-field shape :tuple-path)))
           (cond
-            ((and (consp path) (typep (first path) '(integer 0 *)))
-             ;; The tuple explainer emits all errors for each position in order.
-             (unless (eql (first path) (first positions))
-               (push (first path) positions)))
+            ((and (consp path) (finite-list-p path)
+                  (every (lambda (step) (typep step '(integer 0 *))) path))
+             (push (first path) positions))
             ((and (null path) (null (rest shapes))
-                  (member (getf shape :kind) '(:missing-values :extra-values)))
+                  (member (shape-field shape :kind) '(:missing-values :extra-values)))
              (return-from fixed-return-clause :arity))
             (t (return-from fixed-return-clause nil)))))
-      (when positions (cons :return-positions (nreverse positions))))))
+      (when positions
+        (cons :return-positions
+              (loop for (index next) on (sort positions #'<)
+                    unless (eql index next) collect index))))))
 
 (defun signature-clause (signature)
   "Read a function declaration location from recorded evidence, or NIL if unavailable."
