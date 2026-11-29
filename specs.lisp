@@ -1059,7 +1059,7 @@ The input also covers empty policies, empty requirements and malformed versions,
   (defgenerator symbol-generator ()
     (nth (random 4) '(validp unknown-self-name nil :keyword)))
   (defspec malformed-form
-    (member 42 "not-a-spec" (range) (tuple . integer) (unknown-primitive)))
+    (member 42 "not-a-spec" (range) (range nil 0 1) (tuple . integer) (unknown-primitive)))
   (defspec-function normalize-spec-form
     "Malformed DSL forms are refused with an explanatory invalid-spec-form error."
     (:args (form malformed-form))

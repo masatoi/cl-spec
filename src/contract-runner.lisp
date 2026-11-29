@@ -2,7 +2,8 @@
 
 (defpackage #:cl-spec/src/contract-runner
   (:use #:cl)
-  (:import-from #:cl-spec/src/conditions #:invalid-argument)
+  (:import-from #:cl-spec/src/conditions
+                #:invalid-argument #:invalid-generated-arguments)
   (:import-from #:cl-spec/src/evidence #:assess-evidence #:validate-evidence-policy)
   (:import-from #:cl-spec/src/execution #:snapshot-value)
   (:import-from #:cl-spec/src/function-examples #:check-case-example)
@@ -10,7 +11,7 @@
   (:import-from #:cl-spec/src/property #:property-trials)
   (:import-from #:cl-spec/src/property-runner
                 #:run-property #:check-profile #:property-result-status
-                #:property-result-condition #:result-data)
+                #:property-result-condition #:result-data #:generated-arguments-error-data)
   (:import-from #:cl-spec/src/registry
                 #:*registry* #:check-registry #:find-property #:find-function-spec
                 #:list-properties #:list-function-specs #:properties-with-tag)
@@ -61,7 +62,10 @@ evidence requirements as in ASSESS-EVIDENCE."
 
 (defun condition-data (condition)
   "Project an escaped or retained condition for diagnostics."
-  (list :type (type-of condition) :report (condition-report-text condition)))
+  (list* :type (type-of condition) :report (condition-report-text condition)
+         (when (typep condition 'invalid-generated-arguments)
+           (handler-case (snapshot-value (generated-arguments-error-data condition))
+             (reportable-condition () nil)))))
 
 (defun check-contract-selection (names names-p package package-p tag tag-p seeds examples)
   "Validate all selectors, seeds and example shapes before executing user code."

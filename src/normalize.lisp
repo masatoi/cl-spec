@@ -88,18 +88,15 @@ belongs to the definition, so a child normalized from inside it is passed NIL."
 (defun normalize-range (args form name source-location generator)
   "Normalize the arguments of a RANGE form into a RANGE-SPEC."
   (multiple-value-bind (base-type minimum maximum)
-      (cond ((and (= (length args) 3)
-                  (symbolp (first args))
-                  (not (unbounded-marker-p (first args))))
-             (values (first args) (second args) (third args)))
-            ((= (length args) 2)
-             (values nil (first args) (second args)))
-            (t
+      (case (length args)
+        (2 (values nil (first args) (second args)))
+        (3 (unless (member (first args) '(integer real))
              (error 'invalid-spec-form :form form
-                                       :reason "RANGE takes (range lo hi) or (range type lo hi)")))
-    (unless (member base-type '(nil integer real))
-      (error 'invalid-spec-form :form form
-                                :reason "RANGE is numeric; its base type must be INTEGER or REAL"))
+                                       :reason "RANGE base type must be INTEGER or REAL"))
+           (values-list args))
+        (otherwise
+         (error 'invalid-spec-form :form form
+                                   :reason "RANGE takes (range lo hi) or (range type lo hi)")))
     ;; A mis-write such as (range integer *) is meant to say "any integer",
     ;; but with only two arguments it instead matches the two-argument
     ;; grammar -- (range lo hi) with no base type -- and MINIMUM becomes the

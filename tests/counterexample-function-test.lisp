@@ -75,6 +75,17 @@
       (ok (equal '(:same-failure :same) (check-saved-clauses shrunk)))
       (ok (= 2 *calls* *post-checks*)))))
 
+(deftest recheck-locates-predicate-errors-in-a-return-spec
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '(0)) (*calls* 0))
+    (cl-spec:defspec-function clause-target
+      (:args) (:returns (satisfies plusp)) (:post (error "Postcondition signalled.")))
+    (let* ((run (check-function 'clause-target :trials 1 :seed 7))
+           (artifact (make-counterexample-artifact run)))
+      (setf *behavior* '(:bad))
+      (ok (equal '(:different-failure :same) (check-saved-clauses artifact)))
+      (setf *behavior* '(1))
+      (ok (equal '(:contract-error :unknown) (check-saved-clauses artifact))))))
+
 (deftest fixture-recheck-distinguishes-a-return-to-post-crossing
   (let ((*registry* (make-hash-table-registry)) (*behavior* '(nil)) (*calls* 0))
     (cl-spec:defspec-function clause-target
@@ -89,6 +100,28 @@
         (ok (eq :same-failure (getf record :status)))
         (ok (eq :different (getf record :clause-match)))
         (ok (= 2 *calls*))))))
+
+(deftest fixture-recheck-distinguishes-the-number-of-return-errors
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '((:a :b))) (*calls* 0))
+    (cl-spec:defspec-function clause-target
+      (:args) (:returns (values (list-of (range integer 0 10))))
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (recipe integer))
+                (:setup (context) nil) (:cleanup (context) nil)))
+    (let* ((run (cl-spec:check-fixture 'clause-target 7))
+           (saved (handler-case (make-counterexample-artifact run)
+                    (invalid-counterexample-artifact (c)
+                      (invalid-counterexample-artifact-reason c)))))
+      (ok (typep saved 'cl-spec:counterexample-artifact))
+      (when (typep saved 'cl-spec:counterexample-artifact)
+        (let* ((wire (serialize-counterexample-artifact saved))
+               (restored (deserialize-counterexample-artifact wire)))
+          (flet ((verdict ()
+                   (let ((r (recheck-counterexample restored :state-policy :fixture)))
+                     (list (getf r :status) (getf r :clause-match)))))
+            (ok (equal '(:same-failure :same) (verdict)))
+            (setf *behavior* '((:a)))
+            (ok (equal '(:different-failure :same) (verdict)))
+            (ok (= 3 *calls*))))))))
 
 (deftest recheck-compares-post-form-indices-and-named-cases
   (let ((*registry* (make-hash-table-registry)) (*behavior* '(-1)) (*admit* t) (*calls* 0))
@@ -132,6 +165,28 @@
              (saved (deserialize-counterexample-artifact wire)))
         (ok (equal '(:different-failure :unknown) (check-saved-clauses saved)))))))
 
+(deftest recheck-recognizes-an-arity-error-inside-a-return-position
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '((nil))) (*calls* 0))
+    (cl-spec:register-spec 'nested-values
+                           (cl-spec/src/call-schema:normalize-return-declaration '(values integer)))
+    (cl-spec:defspec-function clause-target (:args) (:returns (values (list-of nested-values))))
+    (let* ((run (check-function 'clause-target :trials 1 :seed 7))
+           (artifact (make-counterexample-artifact run)))
+      (ok (equal '(:same-failure :same) (check-saved-clauses artifact)))
+      (setf *behavior* nil)
+      (ok (equal '(:different-failure :different) (check-saved-clauses artifact))))))
+
+(deftest recheck-recognizes-a-call-argument-position-inside-a-return
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '((:wrong))) (*calls* 0))
+    (cl-spec:defspec-function artifact-target (:args &optional (x integer)) (:returns integer))
+    (cl-spec:register-spec 'call-arguments
+                           (cl-spec:function-spec-argument-schema
+                            (cl-spec:find-function-spec 'artifact-target)))
+    (cl-spec:defspec-function clause-target (:args) (:returns (values call-arguments)))
+    (let* ((run (check-function 'clause-target :trials 1 :seed 7))
+           (artifact (make-counterexample-artifact run)))
+      (ok (equal '(:same-failure :same) (check-saved-clauses artifact))))))
+
 (deftest recheck-requires-unambiguous-fixed-return-evidence
   (let ((*registry* (make-hash-table-registry)) (*behavior* '(:bad 1)) (*calls* 0))
     (cl-spec:defspec-function clause-target (:args) (:returns (values integer integer)))
@@ -147,7 +202,12 @@
         (check-shapes '((:kind :type-mismatch :tuple-path (1) :tuple-path (0))) :unknown)
         (check-shapes '((:tuple-path (0 . 1))) :unknown)
         (check-shapes '((:tuple-path (0 :bad))) :unknown)
+        (check-shapes '((:tuple-path (2))) :unknown)
+        (check-shapes '((:tuple-path (0 1))) :unknown)
+        (check-shapes '((:tuple-path (0)) (:tuple-path (9))) :unknown)
+        (check-shapes '((:kind :missing-values :tuple-path (0))) :unknown)
         ;; An extension's unrelated diagnostic fields do not locate the failure.
+        (check-shapes '((:kind :ambiguous :tuple-path (0))) :same)
         (check-shapes '((:tuple-path (0) :expected :a :expected :b)) :same)
         (setf *behavior* nil)
         (check-shapes '((:kind :missing-values :kind :type-mismatch)) :unknown)
@@ -172,6 +232,31 @@
                                                          nil)))
          (artifact (make-counterexample-artifact (check-function definition :trials 1))))
     (ok (equal '(:different-failure :unknown) (check-saved-clauses artifact)))))
+
+(deftest recheck-resolves-the-saved-post-in-its-own-case
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '(1)) (*admit* t) (*calls* 0))
+    (cl-spec:defspec-function clause-target
+      (:args)
+      (:cases
+       (:short (:when *admit*) (:returns integer) (:post (evenp result)))
+       (:long (:when (not *admit*)) (:returns integer) (:post t (evenp result))))
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (recipe integer))
+                (:setup (context) nil) (:cleanup (context) nil)))
+    (let* ((artifact (make-counterexample-artifact (cl-spec:check-fixture 'clause-target 0)))
+           (data (cl-spec:counterexample-artifact-data artifact))
+           (saved (getf data :original)))
+      (setf *admit* nil)
+      (flet ((check-location (signature expected)
+               (setf (getf saved :signature) signature)
+               (let* ((wire (cl-spec/src/utils/artifact-values:serialize-artifact-value data))
+                      (recheck (recheck-counterexample (deserialize-counterexample-artifact wire)
+                                                       :state-policy :fixture)))
+                 (ok (eq :different-failure (getf recheck :status)))
+                 (ok (eq expected (getf recheck :clause-match))))))
+        (check-location '(:case :short :return-value :postcondition (:post-form 0)) :different)
+        (check-location '(:case :short :return-value :postcondition (:post-form 1)) :unknown)
+        (check-location '(:case :absent :return-value :postcondition (:post-form 0)) :unknown))
+      (ok (= 4 *calls*)))))
 
 (deftest recheck-selects-original-and-accepted-shrunk-inputs
   (let* ((registry (make-hash-table-registry)) (*behavior* :bad) (*calls* 0) (*inputs* nil)

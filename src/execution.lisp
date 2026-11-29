@@ -158,10 +158,10 @@ with the same evidence snapshot as the other fields.")
   (let ((seen (make-hash-table :test #'eq))
         (reverse-seen (make-hash-table :test #'eq))
         (pending (list (cons left right))))
-    (loop while pending
-          for pair = (pop pending)
+    (loop for pair = (pop pending)
           for a = (car pair)
           for b = (cdr pair)
+          while pair
           do (cond
                ((gethash a seen)
                 (unless (eq b (gethash a seen)) (return-from same-value-p nil)))

@@ -7,7 +7,13 @@
   (:import-from #:cl-spec/src/function-spec
                 #:fixture-check-result #:fixture-check-result-observation
                 #:fixture-check-result-definition #:fixture-check-result-name
-                #:check-fixture #:fixture-check-data #:function-spec-fixture)
+                #:check-fixture #:fixture-check-data #:function-spec-fixture
+                #:function-spec #:function-spec-cases #:function-case-name
+                #:function-case-outcome-parts #:function-spec-state-frame)
+  (:import-from #:cl-spec/src/ir
+                #:tuple-spec #:reference-spec #:reference-spec-target #:spec-children)
+  (:import-from #:cl-spec/src/call-schema #:return-values-spec #:call-arguments-spec)
+  (:import-from #:cl-spec/src/state-frame-definition #:state-frame-clauses)
   (:import-from #:cl-spec/src/fixture #:fixture-version #:fixture-isolation)
   (:import-from #:cl-spec/src/property-runner #:property-result-run-error)
   (:import-from #:cl-spec/src/execution
@@ -232,8 +238,39 @@ and status."
       (let ((reason (artifact-value-error-reason condition)))
         (values (list :unavailable t :reason reason) (list :field field :reason reason))))))
 
+(defun diagnostic-signature-p (reason)
+  "Recognize a failure identity that contains schema-owned EXPLAIN descriptors."
+  (member reason '(:return-spec :condition-spec)))
+
+(defun artifact-diagnostic-signature (signature)
+  "Represent reused diagnostic descriptors as a tree within the artifact limits."
+  (decode-artifact-value (encode-artifact-value signature :expand-sharing t)))
+
+(defun same-diagnostic-header-p (original current)
+  "Check the case, outcome and reason or condition type before copying diagnostic shapes."
+  (multiple-value-bind (original-case before) (case-signature-parts original)
+    (multiple-value-bind (current-case after) (case-signature-parts current)
+      (and (eq original-case current-case)
+           (eq (first before) (first after))
+           (eq (second before) (second after))))))
+
+(defun saved-failure-matches-p (original current reason)
+  "Compare saved evidence with the live identity, including its persisted diagnostic form."
+  (or (failure-identities-match-p original current)
+      (and (diagnostic-signature-p reason)
+           (same-diagnostic-header-p original current)
+           (handler-case
+               (failure-identities-match-p original (artifact-diagnostic-signature current))
+             ;; A larger or unsupported new diagnostic cannot equal the saved tree.
+             (artifact-value-error () nil)))))
+
 (defun artifact-record-wire (data)
-  "Encode once normally; omit optional metadata if its combined size exhausts the budget."
+  "Encode the evidence, expanding diagnostic descriptors within the same wire budget."
+  (dolist (selection '(:original :shrunk))
+    (let ((evidence (getf data selection)))
+      (when (diagnostic-signature-p (getf evidence :reason))
+        (setf (getf evidence :signature)
+              (checked-codec #'artifact-diagnostic-signature (getf evidence :signature))))))
   (handler-case (serialize-artifact-value data)
     (artifact-value-error (condition)
       (unless (member (artifact-value-error-reason condition)
@@ -415,69 +452,118 @@ and status."
         (%make-counterexample-artifact (artifact-record-wire data))))))
 
 (defun shape-field (shape key)
-  "Read a location field from a shape plist, returning :AMBIGUOUS for a repeated key."
+  "Return a location field and a second value indicating a repeated key."
   (let ((keys (list key)))
     (multiple-value-bind (present value tail) (get-properties shape keys)
-      (when present
-        (if (get-properties (cddr tail) keys) :ambiguous value)))))
+      (values value (and present (get-properties (cddr tail) keys))))))
 
-(defun fixed-return-clause (shapes)
-  "Identify fixed arity or the ordered set of outer return positions that failed."
+(defun declared-return-path-p (spec path arity-error-p registry)
+  "Check the recorded indices against the tuple elements and call bindings in SPEC.
+A nested :MISSING-VALUES or :EXTRA-VALUES must end at a fixed-values declaration."
+  (let ((visited nil))
+    (labels ((walk (node steps)
+               (cond
+                 ((null node) nil)
+                 ((and (null steps) (not arity-error-p)) t)
+                 ((typep node '(or tuple-spec call-arguments-spec))
+                  (if steps
+                      (walk (nth (first steps) (spec-children node)) (rest steps))
+                      (typep node 'return-values-spec)))
+                 (t
+                  ;; Wrappers and references may revisit a node without consuming a tuple step.
+                  (unless visited (setf visited (make-hash-table :test #'eq)))
+                  (unless (member steps (gethash node visited) :test #'eq)
+                    (push steps (gethash node visited))
+                    (if (typep node 'reference-spec)
+                        (walk (resolve-definition (reference-spec-target node) :spec registry)
+                              steps)
+                        (some (lambda (child) (walk child steps)) (spec-children node))))))))
+      (walk spec path))))
+
+(defun fixed-return-position (shape returns registry)
+  "Read a declared outer position or :ARITY from one recorded diagnostic."
+  (when (and (finite-list-p shape) (evenp (length shape)))
+    (multiple-value-bind (path repeated-path) (shape-field shape :tuple-path)
+      (multiple-value-bind (kind repeated-kind) (shape-field shape :kind)
+        (unless (or repeated-path repeated-kind)
+          (let ((arity-error-p (member kind '(:missing-values :extra-values))))
+            (cond ((null path) (when arity-error-p :arity))
+                  ((and (consp path) (finite-list-p path)
+                        (every (lambda (step) (typep step '(integer 0 *))) path)
+                        (declared-return-path-p returns path arity-error-p registry))
+                   (first path)))))))))
+
+(defun fixed-return-clause (shapes returns registry)
+  "Identify a fixed arity failure or the set of declared outer positions that failed."
   (when (finite-list-p shapes)
     (let ((positions nil))
       (dolist (shape shapes)
-        ;; Artifact readers historically accepted opaque shape details.
-        (unless (and (finite-list-p shape) (evenp (length shape)))
-          (return-from fixed-return-clause nil))
-        (let ((path (shape-field shape :tuple-path)))
-          (cond
-            ((and (consp path) (finite-list-p path)
-                  (every (lambda (step) (typep step '(integer 0 *))) path))
-             (push (first path) positions))
-            ((and (null path) (null (rest shapes))
-                  (member (shape-field shape :kind) '(:missing-values :extra-values)))
-             (return-from fixed-return-clause :arity))
-            (t (return-from fixed-return-clause nil)))))
+        (let ((position (fixed-return-position shape returns registry)))
+          (case position
+            ((nil) (return-from fixed-return-clause nil))
+            (:arity (return-from fixed-return-clause (when (null (rest shapes)) :arity)))
+            (t (push position positions)))))
       (when positions
         (cons :return-positions
               (loop for (index next) on (sort positions #'<)
                     unless (eql index next) collect index))))))
 
-(defun signature-clause (signature)
-  "Read a function declaration location from recorded evidence, or NIL if unavailable."
-  (multiple-value-bind (case-name inner) (case-signature-parts signature)
-    (let ((clause
-            (case (first inner)
-              ((:return-value :return-values)
-               (case (second inner)
-                 (:postcondition
-                  (let ((detail (third inner)))
-                    (when (and (record-p detail '(:post-form))
-                               (typep (getf detail :post-form) '(integer 0 *)))
-                      (list :post (getf detail :post-form)))))
-                 (:return-spec
-                  (if (eq :return-values (first inner))
-                      (fixed-return-clause (third inner))
-                      :returns))))
-              ((:missing-condition :condition-spec) :signals)
-              (:state-postcondition (list :state-post (second inner)))
-              (:state-frame
-               (when (= 3 (length inner))
-                 (list :modifies (second inner)))))))
-      (when clause (list case-name clause)))))
+(defun indexed-clause (kind index forms)
+  "Identify a zero-based form in the matched declaration."
+  (when (and (typep index '(integer 0 *)) (< index (length forms)))
+    (list kind index)))
 
-(defun recheck-clause-match (kind saved-signature observed-signature)
-  "Compare two recorded function clause locations independently of shrink identity."
-  (if (and (eq kind :function-spec) observed-signature)
-      (let ((saved (signature-clause saved-signature))
-            (observed (signature-clause observed-signature)))
-        (cond ((not (and saved observed)) :unknown)
-              ;; With a matching digest, a named case on only one side means
-              ;; the other observation cannot place the failure within a case.
-              ((not (eq (null (first saved)) (null (first observed)))) :unknown)
-              ((equal saved observed) :same)
-              (t :different)))
-      :unknown))
+(defun declared-outcome-clause (inner contract selected-case registry)
+  "Locate the unwrapped failure INNER within the outcome declared for SELECTED-CASE."
+  (multiple-value-bind (returns signals post post-forms values-post-p state-post state-forms)
+      (function-case-outcome-parts contract selected-case)
+    (declare (ignore post state-post))
+    (case (first inner)
+      ((:return-value :return-values)
+       (case (second inner)
+         (:postcondition
+          (let ((detail (third inner)))
+            (when (and (eq (first inner) (if values-post-p :return-values :return-value))
+                       (record-p detail '(:post-form)))
+              (indexed-clause :post (getf detail :post-form) post-forms))))
+         (:return-spec
+          (typecase returns
+            (return-values-spec
+             (when (eq (first inner) :return-values)
+               (fixed-return-clause (third inner) returns registry)))
+            (null nil)
+            (t (when (eq (first inner) :return-value) :returns))))))
+      ((:missing-condition :condition-spec) (when signals :signals))
+      (:state-postcondition (indexed-clause :state-post (second inner) state-forms))
+      (:state-frame
+       (let ((frame (function-spec-state-frame contract)))
+         (when (and frame (= 3 (length inner)) (assoc (second inner) (state-frame-clauses frame)))
+           (list :modifies (second inner))))))))
+
+(defun signature-clause (signature contract registry)
+  "Identify a declared location from a signature without evaluating the case guards."
+  (multiple-value-bind (case-name inner) (case-signature-parts signature)
+    (let* ((cases (function-spec-cases contract))
+           (selected (find case-name cases :key #'function-case-name)))
+      (when (if cases selected (null case-name))
+        (let ((clause (declared-outcome-clause inner contract selected registry)))
+          (when clause (list case-name clause)))))))
+
+(defun compare-recheck-failure (definition saved observation registry)
+  "Return the legacy failure verdict and the independent declaration-location comparison."
+  (let* ((original (getf saved :signature))
+         (current (trial-observation-signature observation))
+         (status (if (saved-failure-matches-p original current
+                                              (trial-observation-reason observation))
+                     :same-failure :different-failure)))
+    (values status
+            (if (typep definition 'function-spec)
+                (let ((before (signature-clause original definition registry))
+                      (after (signature-clause current definition registry)))
+                  (cond ((not (and before after)) :unknown)
+                        ((equal before after) :same)
+                        (t :different)))
+                :unknown))))
 
 (defun recheck-fixture-artifact (data registry state-policy target-revision)
   "Reconstruct one saved recipe through the core checker, without a generator.
@@ -486,14 +572,13 @@ As in a version 1 recheck, an error the recheck meets -- a target that is no
 longer defined, say -- is recorded as :CONTRACT-ERROR with the condition's type
 as :DETAIL rather than signalled, so a batch of rechecks reports every artifact."
   (let ((saved (getf data (getf data :selection))))
-    (labels ((result (status &optional detail observation signature)
+    (labels ((result (status &optional detail observation (clause-match :unknown))
                (list :schema-version 2 :record-kind :recheck :status status
                      :name (getf data :name) :entity-kind :function-spec
                      :input-kind :fixture-recipe :selection (getf data :selection)
                      :target-revision target-revision :detail detail
                      :observation observation
-                     :clause-match (recheck-clause-match :function-spec
-                                                         (getf saved :signature) signature))))
+                     :clause-match clause-match)))
       (handler-case
           (let ((definition (resolve-definition (getf data :name) :function-spec registry)))
             (unless definition (return-from recheck-fixture-artifact (result :definition-missing)))
@@ -524,10 +609,9 @@ as :DETAIL rather than signalled, so a batch of rechecks reports every artifact.
                 ((eq :passed (trial-observation-status observation)) (result :passed nil projected))
                 ((eq :contract-error (trial-observation-reason observation))
                  (result :contract-error nil projected))
-                (t (result (if (failure-identities-match-p
-                                (getf saved :signature) (trial-observation-signature observation))
-                               :same-failure :different-failure)
-                           nil projected (trial-observation-signature observation))))))
+                (t (multiple-value-bind (status clause-match)
+                       (compare-recheck-failure definition saved observation registry)
+                     (result status nil projected clause-match))))))
         (error (condition)
           (result :contract-error (type-of condition)))))))
 
@@ -607,7 +691,7 @@ than persisted as a call that never happened."
                     :provenance (optional-metadata (property-result-provenance result)
                                                    :provenance))))
         (when omissions (setf (getf data :metadata-omissions) (nreverse omissions)))
-        ;; Record checks are cycle-safe; the single wire encoding bounds all nested values.
+        ;; Check the record shape before encoding its evidence within the wire limits.
         (validate-artifact-data data)
         (%make-counterexample-artifact (artifact-record-wire data))))))
 
@@ -647,15 +731,13 @@ anything runs rather than recorded as :CONTRACT-ERROR."
     (when (eql 2 (getf data :artifact-version))
       (return-from recheck-counterexample
         (recheck-fixture-artifact data registry state-policy target-revision)))
-    (labels ((outcome (status &optional detail observation)
+    (labels ((outcome (status &optional detail observation (clause-match :unknown))
                (list :schema-version 1 :record-kind :recheck :status status
                      :name (getf data :name) :entity-kind kind
                      :selection (getf data :selection) :detail detail
                      :target-revision target-revision
                      :failure (when observation (evidence-data observation))
-                     :clause-match (recheck-clause-match
-                                    kind (getf saved :signature)
-                                    (when observation (trial-observation-signature observation))))))
+                     :clause-match clause-match)))
       (handler-case
           (let ((definition (resolve-definition (getf data :name) kind registry)))
             (unless definition (return-from recheck-counterexample
@@ -697,10 +779,8 @@ anything runs rather than recorded as :CONTRACT-ERROR."
                   ((eq (trial-observation-status observation) :passed) (outcome :passed))
                   ((eq (trial-observation-reason observation) :contract-error)
                    (outcome :contract-error (trial-observation-condition-report observation)))
-                  (t (outcome (if (failure-identities-match-p
-                                   (getf saved :signature)
-                                   (trial-observation-signature observation))
-                                  :same-failure :different-failure)
-                              nil observation))))))
+                  (t (multiple-value-bind (status clause-match)
+                         (compare-recheck-failure definition saved observation registry)
+                       (outcome status nil observation clause-match)))))))
         (error (condition)
           (outcome :contract-error (type-of condition)))))))

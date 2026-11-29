@@ -60,6 +60,13 @@ saved `result-data` plist and `:assessment` shows the checked evidence and
 any gaps. Rows in `:examples` carry the direct observation under `:result`
 when available. `:problems` identifies failures at the suite or row level.
 
+When a whole-argument generator produces invalid arguments, the row has
+`:status :condition-signalled`. Its `:condition` includes the condition `:type`
+and `:report`, the rejected `:arguments`, the local schema `:errors` and the
+recorded `:reason`. The errors retain their paths and any expected type.
+An invalid independent draw has `:status :error` and also carries these
+admission details under `:generation-error` in its `:result`.
+
 Call `cl-spec:judge-contract-result` on a saved generated result to get the
 verdict, evidence assessment and problems as three values. It uses the suite's
 default policy when called with one argument. An explicit second argument

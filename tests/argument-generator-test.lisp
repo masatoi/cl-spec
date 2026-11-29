@@ -172,6 +172,10 @@
           (ok (equal '(0) (getf datum :path)))
           (ok (equal '(3) (invalid-generated-arguments-value condition))))))
     (ok (= 1 *input-checks*))
+    (let* ((suite (cl-spec:check-contracts :names '(unary-target) :trials 1 :seeds '(4)))
+           (condition (getf (first (getf suite :entries)) :condition)))
+      (ok (eq :predicate-failed (getf (first (getf condition :errors)) :kind)))
+      (ok (= 2 *input-checks*)))
     (ok (zerop *calls*))))
 
 (deftest admitted-custom-binding-produces-a-recheckable-counterexample

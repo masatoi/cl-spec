@@ -62,7 +62,7 @@
                 #:make-seed
                 #:seed->random-state)
   (:export #:property-result-shrink-report #:property-result-options #:property-result-provenance
-           #:result-data #:observation-data
+           #:result-data #:observation-data #:generated-arguments-error-data
            #:property-result-schema-metadata #:property-result-budget
            #:property-result-generation-report #:property-result-failure-phase
            #:property-result-entity-kind
@@ -325,6 +325,12 @@ reader never has to classify application data by its shape."
           :capabilities (getf metadata :capabilities :not-collected)
           :run-error (not (null (property-result-run-error result))))))
 
+(defun generated-arguments-error-data (condition)
+  "Collect the arguments, local errors and reason recorded during generator admission."
+  (list :arguments (invalid-generated-arguments-value condition)
+        :errors (invalid-generated-arguments-errors condition)
+        :reason (invalid-generated-arguments-reason condition)))
+
 (defun result-data (result)
   "Return a versioned result record using metadata captured before execution.
 RESULT must be a PROPERTY-RESULT, or INVALID-ARGUMENT is signalled.
@@ -353,10 +359,7 @@ results without captured metadata have an explicitly incomplete digest."
                (when (and (eq :generation (property-result-failure-phase result))
                           (eq :invalid-generated-arguments (property-result-failure-reason result))
                           (typep condition 'invalid-generated-arguments))
-                 (list :generation-error
-                       (list :arguments (invalid-generated-arguments-value condition)
-                             :errors (invalid-generated-arguments-errors condition)
-                             :reason (invalid-generated-arguments-reason condition)))))
+                 (list :generation-error (generated-arguments-error-data condition))))
              (when (property-result-timeout result)
                (list :timeout (property-result-timeout result)))
              (when (property-result-run-error result)

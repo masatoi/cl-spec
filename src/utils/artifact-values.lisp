@@ -53,21 +53,28 @@ The encoder writes at most 13000 bits, which is 3914 decimal digits."
     (when (> (integer-length value) 13000) (value-error :integer-limit))
     value))
 
-(defun encode-artifact-value (value &key (max-nodes 10000) (max-depth 128))
-  "Encode VALUE into a bounded tagged tree; reject sharing and cycles.
+(defun encode-artifact-value (value &key (max-nodes 10000) (max-depth 128) expand-sharing)
+  "Encode VALUE into a bounded tagged tree, refusing cycles and, by default, sharing.
+EXPAND-SHARING repeats acyclic nodes in diagnostic descriptions under the same limits.
 Depth counts nested elements, not the length of a list spine. Integers are
 limited to 13000 bits. Traversal uses bounded work lists rather than recursion."
   (check-bounds max-nodes max-depth)
   (let* ((seen (make-hash-table :test #'eq)) (nodes 0) (queued 1) (text-size 0)
          (result (list nil)) (pending (list (list value 0 result))))
-    (loop while pending
-          do (destructuring-bind (object depth destination) (pop pending)
-               (decf queued)
+    (loop for (object depth destination) = (first pending)
+          while pending
+          do (pop pending)
+          if (eq depth :leave)
+            do (remhash object seen)
+          else
+            do (decf queued)
                (when (or (> (incf nodes) max-nodes) (> depth max-depth))
                  (value-error :structure-limit))
                (when (or (consp object) (vectorp object))
                  (when (gethash object seen) (value-error :sharing-or-cycle))
-                 (setf (gethash object seen) t))
+                 (setf (gethash object seen) t)
+                 (when expand-sharing
+                   (push (list object :leave nil) pending)))
                (incf text-size
                      (typecase object
                        (string (length object))
@@ -128,7 +135,7 @@ limited to 13000 bits. Traversal uses bounded work lists rather than recursion."
                            for destination on (cdr record)
                            do (push (list element (1+ depth) destination) pending))
                      record))
-                  (t (value-error :unsupported-value))))))
+                  (t (value-error :unsupported-value)))))
     (car result)))
 
 (defun canonical-package (name)

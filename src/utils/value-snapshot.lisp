@@ -29,10 +29,10 @@ Other objects retain identity; arbitrary application state is not checkpointed."
                     copy))
                  (t item))))
       (let ((result (allocate value)))
-        (loop while pending
-              for pair = (pop pending)
+        (loop for pair = (pop pending)
               for source = (car pair)
               for copy = (cdr pair)
+              while pair
               do (if (consp source)
                      (setf (car copy) (allocate (car source))
                            (cdr copy) (allocate (cdr source)))

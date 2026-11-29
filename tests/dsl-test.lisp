@@ -89,6 +89,13 @@
         (ok (eq 'positive-integer (spec-name spec)))
         (ok (equal '(and integer (range 1 *)) (spec-source-form spec)))))))
 
+(deftest invalid-range-replacement-preserves-the-registered-spec
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec unit-interval (range integer 0 1))
+    (let ((original (find-spec 'unit-interval)))
+      (ok (signals (defspec unit-interval (range nil 0 1)) 'invalid-spec-form))
+      (ok (eq original (find-spec 'unit-interval))))))
+
 (deftest defspec-refuses-a-name-it-could-not-register-or-reach
   (let ((*registry* (make-hash-table-registry)))
     (testing "NIL, a keyword or a non-symbol is refused when the macro expands"
