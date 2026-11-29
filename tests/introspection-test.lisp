@@ -93,6 +93,15 @@ signals, or NIL if it signals no such condition."
     (testing "an unregistered name signals UNKNOWN-SPEC"
       (ok (signals (spec-data 'absent :registry registry) 'unknown-spec)))))
 
+(deftest range-data-preserves-the-declared-base-type
+  (loop for (form base-type) in '(((range integer 0 10) integer)
+                                  ((range real 0 10) real)
+                                  ((range 0 10) nil))
+        for data = (spec-data (normalize-spec-form form))
+        do (ok (eq base-type (getf data :base-type :missing)))
+           (ok (eql 0 (getf data :min)))
+           (ok (eql 10 (getf data :max)))))
+
 (deftest property-data-projects-the-property
   (let ((cl-spec/src/registry:*registry* (cl-spec/src/registry:make-hash-table-registry)))
     (eval '(cl-spec/src/dsl:defspec positive-integer (and integer (range 1 *))))

@@ -37,6 +37,7 @@
            #:range-spec-base-type
            #:range-spec-minimum
            #:range-spec-maximum
+           #:range-constraints
            #:collection-spec
            #:collection-spec-element-spec
            #:bounded-collection-spec
@@ -224,6 +225,12 @@ slot a particular class stores its children in."))
 
 (defmethod spec-kind ((spec range-spec))
   :range)
+
+(defun range-constraints (spec)
+  "Return the inclusive minimum, maximum, declared base type and effective base type of SPEC.
+An omitted base type is NIL in the declaration and REAL when checking a value."
+  (let ((base-type (range-spec-base-type spec)))
+    (values (range-spec-minimum spec) (range-spec-maximum spec) base-type (or base-type 'real))))
 
 (defclass collection-spec (spec)
   ((element-spec :initarg :element-spec

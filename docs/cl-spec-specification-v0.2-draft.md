@@ -2723,6 +2723,12 @@ JSON等へ変換すると、
 }
 ```
 
+`range` の基底型に合わない値は `:type-failed` になる。その箇所のエラーには、
+上下限を示す `:expected` と、検証に使った型を示す `:expected-base-type` が入る。
+例えば `(range integer 0 10)` に対する `1/2` では、前者は `(:range :min 0 :max 10)`、
+後者は `integer` である。基底型を省略した `(range 0 10)` の実効型は `real` であり、
+`spec-data` の `:base-type` は宣言上の省略を `nil` で表す。
+
 人間向けAPI：
 
 ```lisp

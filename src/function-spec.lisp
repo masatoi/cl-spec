@@ -753,7 +753,8 @@ until someone classifies it here, and EVERY-EXPLAINED-ERROR-KEY-IS-CLASSIFIED
 fails until they do. :FIELD-PATH contains only declared parent/field keys;
 Unknown input key names in :KEY and :PATH are value-derived and remain discarded.
 :ENTRY-PATH names only the key or value side of each map level, never a map key,
-and :ACTUAL-COUNT is value-derived.")
+and :ACTUAL-COUNT is value-derived. :EXPECTED-BASE-TYPE supplements range diagnostics;
+existing failure identities carry the bounds-only :EXPECTED descriptor.")
 
 (defparameter *failure-shape-containers* '(:errors :branches :conjuncts)
   "EXPLAIN-DATA error keys whose value is a list of error-shaped plists to walk.
