@@ -3994,6 +3994,8 @@ semantic-data
 
 裸の名前はCL型名または登録Spec参照となる。複合CL型は`(type (integer 0 *))`のように
 明示する。rangeは`(range lo hi)`または`(range integer lo hi)`・`(range real lo hi)`を用いる。
+基底型を省略したときの実効型は`real`である。基底型に`nil`を明示した
+`(range nil 0 1)`は正規化時に`invalid-spec-form`を通知する。
 現在の`defspec`は名前とSpec formに加えてoption節を受け付け、§11の`(:generator NAME)`を
 実装している。他のoption節は拒否される。
 

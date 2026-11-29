@@ -244,11 +244,17 @@ an integer `:returns` failure can become a `:post` failure. The record then has
 - `:different` means the identified locations differ. A change in actual values,
   or in the diagnostic for a single return position, can leave the location the same.
 - `:unknown` means either observation lacks an identifiable violated function
-  clause. This includes property artifacts, passing or refused rechecks, callback
-  errors and saved postconditions with no recorded form index. A malformed
-  fixed-return position or a repeated field used to locate it also yields `:unknown`.
+  clause. Examples include property artifacts, passing or refused rechecks and
+  a postcondition that signals an error. A saved case, return position or form
+  index must exist in the matched declaration. For a nested position, the recorded
+  field, map side and tagged branch must lead to that position. For a fixed-arity
+  failure, the recorded expected count must agree with the declaration if present.
+  Missing evidence, conflicting selectors or a repeated location field yield `:unknown`.
 
-Clause comparison reads recorded evidence and calls no predicates or targets.
+A predicate in a `:returns` spec can signal an error that validation records as
+`:predicate-errored`. This still identifies the violated `:returns` clause, so a
+recheck at the same return location can report `:same`. Clause comparison uses
+the recorded evidence and the matched declaration without rerunning callbacks.
 
 Generated checks, direct checks and artifact rechecks use the supplied
 `:registry` to resolve the contract and its declared specs. User code runs with
@@ -273,9 +279,12 @@ interning. It supports existing package symbols, characters, integers, ratios,
 finite single/double floats, simple strings with element type `character` or
 `base-char`, cons trees and simple general vectors. Float type, signed zero and
 string element type are preserved. Older AV1 strings used a single tag and
-decode as simple `character` arrays. Sharing, cycles, opaque
-objects, other arrays and absent packages/symbols are explicitly refused with
-`invalid-counterexample-artifact`. Defaults limit each value to 10,000 nodes,
+decode as simple `character` arrays. Shared or cyclic input and fixture recipe
+values signal `invalid-counterexample-artifact`. When several errors reuse the
+same schema descriptor, the writer stores a copy at each occurrence and counts
+each copy against the artifact limits. Cyclic descriptors, opaque objects, other
+arrays and absent packages or symbols also signal `invalid-counterexample-artifact`.
+Defaults limit each value to 10,000 nodes,
 nesting depth 128 and 1,000,000 wire characters; an integer is limited to 13,000
 bits as `integer-length` counts them (so -2^13000 is in range and 2^13000 is
 not) and a string to 1,000,000 characters. A symbol is written with its package's

@@ -27,6 +27,11 @@ reserved for the implementation. [Generation and shrinking](../README.md#known-l
 | Saved evidence and coverage | `evidence-summary`, `assess-evidence`, `coverage-schema`, `coverage-data`, `format-check-summary` |
 | Counterexamples | `counterexample-artifact`, `make-counterexample-artifact`, `counterexample-artifact-data`, `serialize-counterexample-artifact`, `deserialize-counterexample-artifact`, `recheck-counterexample`, `observation-failure-p`, `failure-identities-match-p` |
 
+Earlier versions accepted `(range nil 0 1)` as a real interval. This form now
+signals `invalid-spec-form` during normalization. Use `(range 0 1)` to keep
+the base implicit, or `(range real 0 1)` to declare it explicitly. Both admit
+`1/2`. Rewriting the declaration changes its digest for counterexample rechecks.
+
 The supported declaration types are `spec`, `property`, `function-spec` and
 `custom-generator`. The readers documented for those types apply to
 definitions obtained through the public declaration and registry APIs,
@@ -165,7 +170,8 @@ are `:same`, `:different`, and `:unknown`, based on the violated function
 declaration locations in the selected saved and observed failures. A primary
 return failure crossing into a postcondition can have `:status :same-failure`
 and `:clause-match :different`. Older artifacts supply the evidence they
-recorded. A missing location yields `:unknown`.
+recorded. A missing location, conflicting positions or an index outside the
+matched declaration yields `:unknown`.
 
 New `fnv1a64-v2:` digests are stable when a compiler coalesces identical acyclic
 literals. Counterexample rechecks and fixture-result replay select the algorithm

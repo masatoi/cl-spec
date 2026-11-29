@@ -5,7 +5,7 @@
   (:import-from #:rove
                 #:deftest #:testing #:ok #:signals)
   (:import-from #:cl-spec/src/conditions
-                #:invalid-spec-form)
+                #:invalid-spec-form #:invalid-spec-form-form)
   (:import-from #:cl-spec/src/ir
                 #:spec-name #:spec-source-form #:spec-source-location #:spec-kind
                 #:spec-children
@@ -15,7 +15,8 @@
                 #:instance-of-spec-class-name)
   (:import-from #:cl-spec/src/normalize
                 #:normalize-spec-form
-                #:*spec-primitives*))
+                #:*spec-primitives*)
+  (:import-from #:cl-spec/src/validator #:validp))
 
 (in-package #:cl-spec/tests/normalize-test)
 
@@ -100,17 +101,28 @@
 
 (deftest range-accepts-both-arities
   (testing "two arguments leave the base type unspecified"
-    (let ((spec (normalize-spec-form '(range 1 100))))
+    (let ((spec (normalize-spec-form '(range 0 100))))
       (ok (null (range-spec-base-type spec)))
-      (ok (eql 1 (range-spec-minimum spec)))
-      (ok (eql 100 (range-spec-maximum spec)))))
+      (ok (eql 0 (range-spec-minimum spec)))
+      (ok (eql 100 (range-spec-maximum spec)))
+      (ok (validp spec 1/2))))
   (testing "three arguments name the base type"
     (let ((spec (normalize-spec-form '(range integer 1 100))))
-      (ok (eq 'integer (range-spec-base-type spec)))))
+      (ok (eq 'integer (range-spec-base-type spec))))
+    (let ((spec (normalize-spec-form '(range real * 0))))
+      (ok (eq 'real (range-spec-base-type spec)))
+      (ok (eq :unbounded (range-spec-minimum spec)))
+      (ok (eql 0 (range-spec-maximum spec)))))
   (testing "* becomes :UNBOUNDED"
     (let ((spec (normalize-spec-form '(range 1 *))))
       (ok (eql 1 (range-spec-minimum spec)))
       (ok (eq :unbounded (range-spec-maximum spec)))))
+  (testing "an explicit NIL base is rejected"
+    (let ((form '(range nil 0 1)))
+      (ok (equal form
+                 (handler-case (progn (normalize-spec-form form) nil)
+                   (invalid-spec-form (condition)
+                     (invalid-spec-form-form condition)))))))
   (testing "a non numeric base type is rejected"
     (ok (signals (normalize-spec-form '(range character 1 2)) 'invalid-spec-form)))
   (testing "(range integer *) is rejected rather than treating INTEGER as a bound"

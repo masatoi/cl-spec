@@ -205,6 +205,72 @@
                 (getf (recheck-counterexample restored :registry registry
                                              :state-policy :stateless) :status)))))))
 
+(defun invalid-collection (&optional input)
+  (declare (ignore input))
+  (list :a :b))
+
+(defun roundtrip-selection (run selection state-policy)
+  (handler-case
+      (let* ((artifact (make-counterexample-artifact run :selection selection))
+             (restored (deserialize-counterexample-artifact
+                        (serialize-counterexample-artifact artifact)))
+             (record (recheck-counterexample restored :state-policy state-policy)))
+        (list (getf record :schema-version) (getf record :selection)
+              (getf record :status) (getf record :clause-match)))
+    (invalid-counterexample-artifact (condition)
+      (invalid-counterexample-artifact-reason condition))))
+
+(deftest repeated-return-descriptors-survive-stateless-artifacts
+  (let ((*registry* (make-registry)))
+    (cl-spec:defspec-function invalid-collection
+      (:args) (:returns (values (list-of (range integer 0 10)))))
+    (let ((run (cl-spec:check-function 'invalid-collection :trials 1 :seed 1129219)))
+      (ok (equal '(1 :original :same-failure :same)
+                 (roundtrip-selection run :original :stateless))))
+    (cl-spec:defspec-function invalid-collection
+      (:args (n (range integer 10 10000))) (:returns (values (list-of (member "allowed")))))
+    (let ((run (cl-spec:check-function 'invalid-collection :trials 1 :seed 42)))
+      (ok (equal '(1 :original :same-failure :same)
+                 (roundtrip-selection run :original :stateless)))
+      (ok (equal '(1 :shrunk :same-failure :same)
+                 (roundtrip-selection run :shrunk :stateless))))))
+
+(deftest repeated-return-descriptors-survive-fixture-artifacts
+  (let ((*registry* (make-registry)))
+    (cl-spec:defspec-function invalid-collection
+      (:args) (:returns (values (list-of (range integer 0 10))))
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (recipe (range integer 10 10000)))
+                (:setup (context) nil) (:cleanup (context) nil)))
+    (ok (equal '(2 :original :same-failure :same)
+               (roundtrip-selection (cl-spec:check-fixture 'invalid-collection 12)
+                                    :original :fixture)))
+    (let ((run (cl-spec:check-function 'invalid-collection :trials 1 :seed 42)))
+      (ok (equal '(2 :original :same-failure :same)
+                 (roundtrip-selection run :original :fixture)))
+      (ok (equal '(2 :shrunk :same-failure :same)
+                 (roundtrip-selection run :shrunk :fixture))))))
+
+(deftest repeated-return-descriptors-still-consume-the-artifact-budget
+  (let ((*registry* (make-registry)))
+    (cl-spec:defspec-function make-list
+      (:args (size (member 900))) (:returns (values (list-of (range integer 0 10)))))
+    (let ((run (cl-spec:check-function 'make-list :trials 1 :seed 1129219)))
+      (ok (eq :structure-limit
+              (handler-case (make-counterexample-artifact run)
+                (invalid-counterexample-artifact (condition)
+                  (invalid-counterexample-artifact-reason condition))))))))
+
+(deftest counterexample-inputs-refuse-sharing-and-cycles
+  (let ((shared (copy-seq "input"))
+        (cycle (list 1)))
+    (setf (cdr cycle) cycle)
+    (dolist (input (list (list shared shared) cycle))
+      (let ((result (fixture (make-registry) :arguments (list input) :spec t)))
+        (ok (eq :sharing-or-cycle
+                (handler-case (make-counterexample-artifact result)
+                  (invalid-counterexample-artifact (condition)
+                    (invalid-counterexample-artifact-reason condition)))))))))
+
 (deftest a-property-on-string-storage-rechecks-as-the-same-failure
   (let ((*registry* (make-registry)))
     (defgenerator base-string-input ()
