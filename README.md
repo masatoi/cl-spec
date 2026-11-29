@@ -804,6 +804,20 @@ list of the declared arity and satisfy every argument spec before `:pre` or the
 target runs. Invalid output signals `invalid-generated-arguments`, without retries.
 `:pre` still rejects valid tuples that fail its additional constraints.
 
+With independent property bindings or required function arguments, check-it also
+validates the generated tuple before calling the body, `:pre`, or the target.
+An invalid draw stops the run with `:status :error`, `:failure-phase :generation`
+and `:failure-reason :invalid-generated-arguments`. In `result-data`,
+`:generation-error` contains the rejected `:arguments` and the local schema
+`:errors` with their paths. Only earlier completed trials contribute to
+`:trials` and checked evidence. `check-contracts` fails the run. Use `sample`
+to inspect the generator's raw output, including the rejected value.
+
+For a signalled `invalid-generated-arguments` condition, the
+`invalid-generated-arguments-errors` reader returns the same kind of local errors.
+Rest-driven and length-constrained keyword generators reuse the admission check
+performed during the draw.
+
 Use the run's random state, as above, for seeded replay. Without an explicit
 shrinker, custom argument tuples retain their original observation.
 The CLOS equivalent is `:argument-generator`; `function-spec-data` includes

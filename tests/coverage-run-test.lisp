@@ -440,7 +440,7 @@
             (cl-spec:invalid-generated-arguments () t)
             (error () nil))))))
 
-(deftest missing-domain-measurement-does-not-publish-zero
+(deftest independent-property-bindings-report-domain-admission
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
     (cl-spec:defproperty plain ((payload (plist (:optional (:memo integer)))))
       (:trials (:normal 1)) t)
@@ -448,6 +448,7 @@
                                 :options '(:coverage (:mode :observe)))))
            (row (find :domain-valid (getf (first (getf data :dimensions)) :stages)
                       :key (lambda (s) (getf s :stage)))))
-      (ok (eq :not-collected (getf row :availability)))
-      (ok (not (member :buckets row)))
-      (ok (not (member :observed-trials row))))))
+      (ok (eq :collected (getf row :availability)))
+      (ok (eql 1 (getf row :observed-trials)))
+      (ok (= 1 (+ (count-bucket data :field-presence :domain-valid :present)
+                  (count-bucket data :field-presence :domain-valid :absent)))))))

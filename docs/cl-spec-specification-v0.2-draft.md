@@ -2459,10 +2459,16 @@ schemaは通常のspec-dataで、generator未指定時にも両キーを返す�
 
 generatorは引数なしで一回呼ばれ、引数順のproper listを返す（引数なしの関数では`nil`）。
 個数・型・各specの違反、検証中のcons/配列の変更は`invalid-generated-arguments`となる。
-そのreaderは`invalid-generated-arguments-generator`、`-value`、`-reason`で、
-検証前の生成値を確認できる。targetや`:pre`は呼ばれず、関数の反例として報告しない。
+そのreaderは`invalid-generated-arguments-generator`、`-value`、`-reason`、`-errors`で、
+検証前の生成値と入力仕様内の違反箇所を確認できる。targetや`:pre`は呼ばれず、関数の反例として報告しない。
 generator自身のerrorは伝播し、有効な値が出るまで再試行する隠れたloopはない。
-この検証は全引数generatorの規則であり、§11の単一spec custom generatorの規則とは異なる。
+check-it では通常の property の束縛や必須引数を個別に生成した場合も、引数列を検証してから
+property 本体・`:pre`・対象関数を呼ぶ。入力不適合ではその時点で実行を止め、
+`:status :error`、`:failure-phase :generation`、`:failure-reason :invalid-generated-arguments`
+を返す。`result-data` の `:generation-error` は `:arguments`、局所的な `:errors`、`:reason`
+を持つ。その候補は実行済み試行・事前条件の棄却・反例のいずれにも数えず、それ以前の件数を保持する。
+rest 駆動または長さ制約付きのキーワード引数では、生成時に得た引数列全体の検証結果を使う。
+§11 の `sample` は引き続き generator が生成した値をそのまま返す。
 
 有効な引数でも`:pre`を満たさなければ棄却し、その件数を結果に載せる。
 seedは通常の実行と同じrandom stateに適用されるため、generatorがそのstateを使い、
@@ -5771,8 +5777,10 @@ When the request owns a normal-generation exhaustion, the runner returns
 :generation :condition ...)` with the report and the already-collected trial and
 precondition counts, and with no target failure observation, counterexample or
 fabricated invocation. A partial prefix is not a pass. Creating a counterexample
-artifact from such a result is refused. Evidence requirements are relaxed only
-for this validated, request-owned shape. Shrink-phase depletion instead stops
+artifact from such a result is refused. An inadmissible independent draw is also
+a generation-only error. Its run-owned admission condition and interrupted
+generation report account for one more drawn root than completed trials.
+Shrink-phase depletion stops
 regeneration, retains the original and any accepted reduced observation, records
 `:budget-exhausted` with `:exhaustion-phase :shrinking`, and adds
 `:generation-budget-exhausted` to a collecting shrink report's termination

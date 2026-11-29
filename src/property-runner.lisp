@@ -37,6 +37,8 @@
                 #:+trial-profiles+)
   (:import-from #:cl-spec/src/conditions
                 #:invalid-backend-result
+                #:invalid-generated-arguments #:invalid-generated-arguments-value
+                #:invalid-generated-arguments-errors #:invalid-generated-arguments-reason
                 #:invalid-argument
                 #:unsupported-stateful-operation)
   (:import-from #:cl-spec/src/utils/arguments
@@ -181,8 +183,7 @@ minimality; NIL means no observed reduction was accepted.")
    (signalled-condition :initarg :condition
                         :initform nil
                         :reader property-result-condition
-                        :documentation "Condition signalled by the property
-body, or NIL.")
+                        :documentation "Condition retained from the trial or a run-level error, or NIL.")
    (elapsed :initarg :elapsed
             :initform nil
             :reader property-result-elapsed
@@ -327,6 +328,7 @@ reader never has to classify application data by its shape."
 (defun result-data (result)
   "Return a versioned result record using metadata captured before execution.
 RESULT must be a PROPERTY-RESULT, or INVALID-ARGUMENT is signalled.
+For invalid independent draws, :GENERATION-ERROR contains :ARGUMENTS, :ERRORS and :REASON.
 Never resolve the current registry to describe an old result. Manually constructed
 results without captured metadata have an explicitly incomplete digest."
   (check-argument result 'property-result 'result-data :result)
@@ -347,6 +349,14 @@ results without captured metadata have an explicitly incomplete digest."
           (getf metadata :entity-kind) (property-result-entity-kind result))
     (snapshot-value
      (append metadata
+             (let ((condition (property-result-condition result)))
+               (when (and (eq :generation (property-result-failure-phase result))
+                          (eq :invalid-generated-arguments (property-result-failure-reason result))
+                          (typep condition 'invalid-generated-arguments))
+                 (list :generation-error
+                       (list :arguments (invalid-generated-arguments-value condition)
+                             :errors (invalid-generated-arguments-errors condition)
+                             :reason (invalid-generated-arguments-reason condition)))))
              (when (property-result-timeout result)
                (list :timeout (property-result-timeout result)))
              (when (property-result-run-error result)

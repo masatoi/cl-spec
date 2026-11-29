@@ -55,6 +55,8 @@ include the same `:coverage` record.
 | `:target-observed` | The target returned or signalled an observed condition. |
 | `:checked` | Final trial classification was passed or failed. |
 
+The check-it runner records `:domain-valid` for admitted independent argument
+tuples as well as calls validated by their generator.
 Coverage never adds validation/predicate calls. Where domain validation is not
 performed, its stage is `:not-collected`, not a numeric zero. Stage records with
 `:collected` distinguish `:observed-trials`, `:unknown-trials`,

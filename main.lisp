@@ -84,6 +84,7 @@
                 #:invalid-generator-form
                 #:invalid-generated-arguments #:invalid-generated-arguments-generator
                 #:invalid-generated-arguments-value #:invalid-generated-arguments-reason
+                #:invalid-generated-arguments-errors
                 #:invalid-call-arguments
                 #:invalid-call-arguments-function
                 #:invalid-call-arguments-arguments
@@ -352,6 +353,7 @@
            #:invalid-generator-form
            #:invalid-generated-arguments #:invalid-generated-arguments-generator
            #:invalid-generated-arguments-value #:invalid-generated-arguments-reason
+           #:invalid-generated-arguments-errors
            #:invalid-call-arguments
            #:invalid-call-arguments-function
            #:invalid-call-arguments-arguments

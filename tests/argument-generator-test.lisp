@@ -25,6 +25,12 @@
 (defvar *calls* 0)
 (defvar *inputs* nil)
 
+(defvar *input-checks* 0)
+
+(defun counted-even-p (n)
+  (incf *input-checks*)
+  (evenp n))
+
 (defun related-target (low high value)
   "Record an admitted call and return VALUE."
   (incf *calls*)
@@ -76,6 +82,115 @@
   "Record a unary call and return its input."
   (incf *calls*)
   x)
+
+(deftest invalid-generated-tags-never-count-as-checked
+  (let ((*registry* (make-hash-table-registry)) (*calls* 0) (bodies 0) (prechecks 0))
+    (defspec message (tagged-by :kind (:ok (plist (:required (:n (member 1)))))))
+    (defspec-function unary-target
+      (:args (x message)) (:pre (progn (incf prechecks) t)) (:returns t))
+    (cl-spec:defproperty message-has-tag ((x message))
+      (:trials (:normal 5)) (incf bodies) (eq :ok (getf x :kind)))
+    (ok (equal '((:n 1)) (cl-spec:sample 'message :count 1 :seed 41)))
+    (dolist (result (list (check-function 'unary-target :trials 5 :seed 41)
+                          (cl-spec:run-property 'message-has-tag :seed 41)))
+      (let* ((data (cl-spec:result-data result))
+             (error (getf data :generation-error))
+             (datum (first (getf error :errors)))
+             (checked (find :checked-trials (getf (getf data :evidence) :dimensions)
+                            :key (lambda (row) (getf row :kind)))))
+        (ok (eq :error (getf data :status)))
+        (ok (eq :generation (getf data :failure-phase)))
+        (ok (eq :invalid-generated-arguments (getf data :failure-reason)))
+        (ok (equal '((:n 1)) (getf error :arguments)))
+        (ok (eq :no-branch (getf datum :kind)))
+        (ok (equal '(0) (getf datum :path)))
+        (ok (eql 0 (getf checked :value)))
+        (ok (eql 0 (getf data :trials)))
+        (ok (eql 0 (getf data :rejected)))
+        (ok (null (getf data :failure)))
+        (ok (null (getf data :counterexample)))
+        (ok (eq :run-error
+                (handler-case (progn (cl-spec:make-counterexample-artifact result) nil)
+                  (cl-spec:invalid-counterexample-artifact (condition)
+                    (cl-spec:invalid-counterexample-artifact-reason condition)))))))
+    (let ((suite (cl-spec:check-contracts :names '(unary-target message-has-tag)
+                                          :trials 5 :seeds '(41))))
+      (ok (eq :failed (getf suite :status)))
+      (ok (every (lambda (entry) (eq :error (getf entry :status))) (getf suite :entries))))
+    (ok (zerop *calls*))
+    (ok (zerop bodies))
+    (ok (zerop prechecks))))
+
+(deftest a-bad-custom-binding-preserves-prior-admissions
+  (let ((*registry* (make-hash-table-registry)) (*calls* 0) (draws '(0 1 :bad 2)))
+    (defgenerator mixed-inputs () (pop draws))
+    (defspec generated-integer integer (:generator mixed-inputs))
+    (defspec-function unary-target
+      (:args (x generated-integer)) (:pre (and (integerp x) (plusp x))) (:returns integer))
+    (let* ((result (check-function 'unary-target :trials 4 :seed 5))
+           (data (cl-spec:result-data result))
+           (error (getf data :generation-error))
+           (report (getf data :generation-report))
+           (checked (find :checked-trials (getf (getf data :evidence) :dimensions)
+                          :key (lambda (row) (getf row :kind)))))
+      (ok (eq :error (getf data :status)))
+      (ok (equal '(:bad) (getf error :arguments)))
+      (ok (eq :type-failed (getf (first (getf error :errors)) :kind)))
+      (ok (eql 2 (getf data :trials)))
+      (ok (eql 1 (getf data :rejected)))
+      (ok (eql 1 (getf checked :value)))
+      (ok (eq :interrupted (getf report :termination)))
+      (ok (eql 3 (getf report :generated-values)))
+      (ok (equal '(2) draws))
+      (ok (= 1 *calls*)))))
+
+(deftest binding-diagnostics-use-one-predicate-call
+  (let ((*registry* (make-hash-table-registry)) (*calls* 0) (*input-checks* 0))
+    (defgenerator odd-input () 3)
+    (defspec even-input (satisfies counted-even-p) (:generator odd-input))
+    (defspec-function unary-target (:args (x even-input)) (:returns integer))
+    (let* ((run (check-function 'unary-target :trials 1 :seed 3
+                                :options '(:coverage (:mode :observe))))
+           (data (cl-spec:result-data run))
+           (datum (first (getf (getf data :generation-error) :errors))))
+      (ok (eq :predicate-failed (getf datum :kind)))
+      (ok (equal '(0) (getf datum :path)))
+      (ok (= 1 *input-checks*))
+      (ok (zerop *calls*)))))
+
+(deftest a-whole-generator-signals-its-local-errors-without-rerunning-the-predicate
+  (let ((*registry* (make-hash-table-registry)) (*calls* 0) (*input-checks* 0))
+    (defgenerator odd-arguments () '(3))
+    (defspec-function unary-target
+      (:args (x (satisfies counted-even-p))) (:args-generator odd-arguments) (:returns t))
+    (let ((condition (handler-case (progn (check-function 'unary-target :trials 1 :seed 4) nil)
+                       (invalid-generated-arguments (condition) condition))))
+      (ok (typep condition 'invalid-generated-arguments))
+      (when condition
+        (let ((datum (first (cl-spec:invalid-generated-arguments-errors condition))))
+          (ok (eq :predicate-failed (getf datum :kind)))
+          (ok (equal '(0) (getf datum :path)))
+          (ok (equal '(3) (invalid-generated-arguments-value condition))))))
+    (ok (= 1 *input-checks*))
+    (ok (zerop *calls*))))
+
+(deftest admitted-custom-binding-produces-a-recheckable-counterexample
+  (let ((*registry* (make-hash-table-registry)) (*calls* 0) (bodies 0))
+    (defgenerator valid-input () 3)
+    (defspec generated-integer integer (:generator valid-input))
+    (defspec-function unary-target (:args (x generated-integer)) (:returns string))
+    (cl-spec:defproperty always-false ((x generated-integer))
+      (:trials (:normal 1)) (incf bodies) (minusp x))
+    (dolist (run (list (check-function 'unary-target :trials 1 :seed 7)
+                       (cl-spec:run-property 'always-false :seed 7)))
+      (let* ((artifact (cl-spec:make-counterexample-artifact run :selection :original))
+             (wire (cl-spec:serialize-counterexample-artifact artifact))
+             (recheck (cl-spec:recheck-counterexample
+                       (cl-spec:deserialize-counterexample-artifact wire)
+                       :state-policy :stateless)))
+        (ok (eq :failed (property-result-status run)))
+        (ok (eq :same-failure (getf recheck :status)))))
+    (ok (= 2 *calls* bodies))))
 
 (defun nullary-target ()
   "Record a zero-argument call."

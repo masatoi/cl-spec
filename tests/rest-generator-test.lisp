@@ -306,6 +306,18 @@
                                   &key ((:a a) ,value-spec))
                  :return-spec 'list))
 
+(deftest length-targeted-keyword-draws-validate-only-once
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (*validations* 0) (*keyword-value-observations* nil))
+    (cl-spec:defgenerator fixed-value () 7)
+    (cl-spec:defspec counted-value (satisfies counted-rest-p) (:generator fixed-value))
+    (let ((result (cl-spec:check-function
+                   (keyword-value-contract '(list-of t :min-length 2 :max-length 2)
+                                           'counted-value)
+                   :trials 3 :seed 3)))
+      (ok (eq :passed (cl-spec:property-result-status result)))
+      (ok (= 3 (length *keyword-value-observations*) *validations*)))))
+
 (deftest constrained-keyword-values-follow-their-value-spec
   (testing "a constant value spec reaches the call as its constant, not as T"
     (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))

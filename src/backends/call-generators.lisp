@@ -27,7 +27,7 @@
                 #:reserve-generation-candidate #:record-generation-rejection)
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
   (:export #:call-arguments-generator #:call-generator-children #:call-generator-removable-p
-           #:call-generator-rest-driven-p))
+           #:call-generator-rest-driven-p #:call-generator-validates-draw-p))
 
 (in-package #:cl-spec/src/backends/call-generators)
 
@@ -172,6 +172,11 @@ layout with no declared keywords falls back to the :ALLOW-OTHER-KEYS control pai
                   collect (generate child))
             tail)))
 
+(defun call-generator-validates-draw-p (generator)
+  "Whether GENERATOR admits a draw only after checking the whole call schema."
+  (and (typep generator 'call-arguments-generator)
+       (or (call-generator-rest-driven-p generator) (call-generator-rest-length generator))))
+
 (defmethod generate ((generator call-arguments-generator))
   "Draw a raw call; a rest-driven or length-targeted call must also satisfy the schema.
 
@@ -182,8 +187,7 @@ recorded as a rejection, exactly as a bounded AND filter does, so the report
 counts them and an exhausted budget ends the run as a generation error rather
 than a condition thrown out of it.  An unconstrained keyword draw is left to the
 backend's initial argument validation, which refuses invalid custom output."
-  (if (not (or (call-generator-rest-driven-p generator)
-               (call-generator-rest-length generator)))
+  (if (not (call-generator-validates-draw-p generator))
       (setf (cached-value generator) (with-native-shrink-draw (draw-call generator)))
       (flet ((draw ()
                (loop

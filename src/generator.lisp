@@ -16,7 +16,7 @@
   (:export #:backend-time-limit-protocol)
   (:import-from #:cl-spec/src/trial-report
                 #:*trial-report-context* #:make-trial-report-context #:completed-trial-report)
-  (:export #:backend-trial-reporting)
+  (:export #:backend-trial-reporting #:invalid-generated-input-outcome)
   (:import-from #:cl-spec/src/property #:property #:property-metadata)
   (:import-from #:cl-spec/src/execution
                 #:trial-observation-lifecycle #:observation-failure-phase #:trial-observation-reason)
@@ -24,7 +24,7 @@
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
   (:import-from #:cl-spec/src/conditions
                 #:no-generator-backend
-                #:invalid-backend-result
+                #:invalid-backend-result #:invalid-generated-arguments
                 #:generation-budget-exhausted)
   (:import-from #:cl-spec/src/utils/arguments #:check-argument)
   (:import-from #:cl-spec/src/generation-request
@@ -113,6 +113,8 @@ The outcome requires :STATUS (:passed, :failed, :error, :skipped or :timeout)
 and :TRIALS, the count of completed ordinary trials, at most the budget.
 An owned :TIMEOUT record identifies an unfinished phase and the trial reached.
 :REJECTED counts precondition refusals in generated trials, excluding shrinking.
+Admit generated arguments against PROPERTY-ARGUMENT-SCHEMA before invoking the body or target.
+Reuse the generator's whole-call check when it has already admitted the draw.
 Optional :CAPABILITIES reports :GENERATION and :SHRINKING from the actual compiled
 generator, captured before trials; absent/NIL leaves result capabilities unknown.
 Failures require :FAILURE (a TRIAL-OBSERVATION), :SHRUNK-OUTCOME (:none, :used or
@@ -170,23 +172,36 @@ untested shrink return value as a counterexample. :PASSED consumes the full budg
                   (<= timed-out candidates)
                   (keywordp termination))))))
 
-(defun generation-only-outcome-p (outcome)
-  "Recognize the narrow generation-only error branch with no target evidence.
+(defvar *generated-input-error* nil
+  "Admission condition recorded by the backend for the current RUN-GENERATED-TEST call.")
 
-It requires a validated request-owned exhaustion report for the generation phase,
-and no target failure observation, counterexample input, or shrink disposition.
-Relaxing evidence requirements is confined to this shape."
-  (let ((report (getf outcome :generation-report)))
+(defun invalid-generated-input-outcome (condition trials rejected capabilities)
+  "Record one inadmissible draw with the counts completed before it."
+  (record-generation-interruption)
+  (setf *generated-input-error* condition)
+  (list :status :error :failure-phase :generation :failure-reason :invalid-generated-arguments
+        :condition condition :capabilities capabilities :trials trials :rejected rejected))
+
+(defun generation-only-outcome-p (outcome)
+  "Recognize a generation error with a matching report and no target failure."
+  (let ((report (getf outcome :generation-report))
+        (condition (getf outcome :condition)))
     (and (eq :error (getf outcome :status))
-         (eq :generation-budget-exhausted (getf outcome :failure-reason))
          (eq :generation (getf outcome :failure-phase))
-         (typep (getf outcome :condition) 'generation-budget-exhausted)
-         (generation-report-p report)
-         (eq :budget-exhausted (getf report :termination))
-         (eq :generation (getf report :exhaustion-phase))
          (null (getf outcome :failure))
          (null (getf outcome :shrunk-failure))
-         (null (getf outcome :shrunk-outcome)))))
+         (null (getf outcome :shrunk-outcome))
+         (generation-report-p report)
+         (case (getf outcome :failure-reason)
+           (:generation-budget-exhausted
+            (and (typep condition 'generation-budget-exhausted)
+                 (eq :budget-exhausted (getf report :termination))
+                 (eq :generation (getf report :exhaustion-phase))))
+           (:invalid-generated-arguments
+            (and (typep condition 'invalid-generated-arguments)
+                 (eq condition *generated-input-error*)
+                 (eq :interrupted (getf report :termination))
+                 (= (1+ (getf outcome :trials)) (getf report :generated-values))))))))
 
 (defun validate-fixture-run-error (outcome property budget fixture-p)
   "Check lifecycle abort evidence independently of any earlier counterexamples."
@@ -390,13 +405,14 @@ reaches.  An explicit :GENERATION-BUDGET option is validated before execution;
 otherwise the default coefficient applies.  The effective generation report is
 attached to the outcome before validation.  A participating backend converts its
 own request-owned exhaustion into the narrow generation-only error branch with
-the trial and precondition counts it collected; this boundary never fabricates
-`:trials 0` for an exhaustion that generated roots."
+the trial and precondition counts it collected. An invalid input outcome likewise
+retains only the counts completed before that draw."
   (call-with-run-time-limits
    options
    (lambda ()
      (let ((budget (getf options :trials :missing))
            (*trial-observations* (list nil))
+           (*generated-input-error* nil)
            (prepared
              (call-catching-run-timeout
               (lambda ()

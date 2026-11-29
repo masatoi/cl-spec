@@ -1620,7 +1620,8 @@ The fixture may use :FRESH or :AROUND isolation."
 
 No target or predicate is called again to classify the result.  Shrinking still
 executes candidate inputs; only candidates with the original failure identity are
-accepted.  A run with no admitted trials is :SKIPPED.
+accepted. Zero requested trials or a run rejected entirely by :PRE is :SKIPPED.
+The check-it backend reports an invalid independently generated input as a generation error.
 
 A contract with :CASES requires exactly one match when selection runs and judges
 the invocation by the selected case's outcome. FUNCTION-CHECK-RESULT-CASE-REPORT
