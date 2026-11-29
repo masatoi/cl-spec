@@ -1,7 +1,7 @@
 ;;;; tests/time-limits-test.lisp
 (defpackage #:cl-spec/tests/time-limits-test
   (:use #:cl)
-  (:import-from #:rove #:deftest #:ok)
+  (:import-from #:rove #:deftest #:ok #+(and sbcl sb-thread win32 x86) #:skip)
   (:import-from #:cl-spec/main)
   (:import-from #:cl-spec/src/generator #:run-generated-test)
   (:import-from #:cl-spec/src/property-runner #:property-result-trial-report)
@@ -466,6 +466,251 @@
                        '(:inner-cleanup :outer-cleanup))
                    (reverse events)))
         (ok (equal expected (getf timeout :cleanup)))))))
+
+#+(and sbcl sb-thread)
+(deftest nested-fixture-exit-respects-its-destination
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (exit :throw) (events nil))
+    (cl-spec:defspec-function funcall
+      (:args (operation function)) (:returns (member t))
+      (:fixture (:isolation :around) (:version 1) (:recipe (recipe (member 0)))
+        (:around (run)
+          (unwind-protect (funcall run)
+            (push :rollback events)
+            (sleep 1/8)
+            (push :rolled-back events)))
+        (:setup (context) (declare (ignore context recipe))
+          (list (lambda ()
+                  (ecase exit
+                    (:throw (throw 'fixture-exit (values :escaped 7)))
+                    (:restart (invoke-restart 'leave-fixture))
+                    (:interrupt
+                     (sb-thread:interrupt-thread
+                      sb-thread:*current-thread*
+                      (lambda () (signal 'sb-sys:interactive-interrupt))))
+                    (:caller-timeout (sb-ext:with-timeout 1/30 (sleep 1)))))))
+        (:cleanup (context) (declare (ignore context recipe))
+          (push :cleanup events)
+          (sleep 1/2))))
+    (flet ((check ()
+             (unwind-protect
+                  (cl-spec:check-function 'funcall :trials 1 :seed 1
+                                          :options '(:cleanup-timeout 1))
+               (push :caller-cleanup events)
+               (sleep 1/8)
+               (push :caller-finished events))))
+      (cl-spec:defproperty catches-fixture-exit ()
+        (:trials (:normal 1))
+        (catch 'fixture-exit (check))
+        (sleep 3)
+        t)
+      (cl-spec:defproperty passes-fixture-exit ()
+        (:trials (:normal 1))
+        (check))
+      (dolist (option '(:timeout :trial-timeout))
+        (let ((options (list option 1/8)))
+          #+(and win32 x86) (skip "32-bit Windows does not expose the unwind destination.")
+          #-(and win32 x86)
+          (let* ((data (handler-case
+                           (sb-ext:with-timeout 3/2
+                             (cl-spec:result-data
+                              (cl-spec:run-property 'catches-fixture-exit
+                                                    :seed 1 :options options)))
+                         (sb-ext:timeout () (list :status :watchdog))))
+                 (timeout (getf data :timeout)))
+            (ok (eq :timeout (getf data :status)))
+            (ok (eq (if (eq option :timeout) :run :trial) (getf timeout :limit)))
+            (ok (eq :property (getf timeout :phase)))
+            (ok (eql 1 (getf timeout :trial)))
+            (ok (equal '(:cleanup :rollback :rolled-back :caller-cleanup :caller-finished)
+                       (reverse events))))
+          (dolist (transfer '(:throw :restart :interrupt :caller-timeout))
+            (setf exit transfer events nil)
+            (ok (equal '(:escaped 7)
+                       (multiple-value-list
+                        (handler-case
+                            (restart-case
+                                (catch 'fixture-exit
+                                  (cl-spec:run-property 'passes-fixture-exit
+                                                        :seed 1 :options options))
+                              (leave-fixture () (values :escaped 7)))
+                          (sb-sys:interactive-interrupt () (values :escaped 7))
+                          (sb-ext:timeout () (values :escaped 7))))))
+            (ok (equal '(:cleanup :rollback :rolled-back :caller-cleanup :caller-finished)
+                       (reverse events))))
+          (setf events nil exit :throw))))))
+
+#+(and sbcl sb-thread)
+(deftest enclosing-cleanup-clock-respects-the-fixture-exit-destination
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (local-p t) (events nil))
+    (cl-spec:defspec-function funcall
+      (:args (operation function)) (:returns t)
+      (:fixture (:isolation :around) (:version 1) (:recipe (r (member 0)))
+        (:around (run)
+          (unwind-protect (funcall run) (sleep 1/8) (push :rolled-back events)))
+        (:setup (context) (declare (ignore context r))
+          (list (lambda () (throw 'leave-cleanup :escaped))))
+        (:cleanup (context) (declare (ignore context r)) (sleep 1/2))))
+    (flet ((inner () (cl-spec:check-function 'funcall :trials 1 :seed 1
+                                             :options '(:cleanup-timeout 1))))
+      (cl-spec:defspec-function identity
+        (:args (x integer)) (:returns integer)
+        (:fixture (:isolation :fresh) (:version 1) (:recipe (r (member 0)))
+          (:setup (context) (declare (ignore context)) (list r))
+          (:cleanup (context) (declare (ignore context r))
+            (push :outer-cleanup events)
+            (if local-p (catch 'leave-cleanup (inner)) (inner))
+            (sleep 3)))))
+    (flet ((outer () (cl-spec:check-function 'identity :trials 1 :seed 1
+                                             :options '(:cleanup-timeout 1/8))))
+      #+(and win32 x86) (skip "32-bit Windows does not expose the unwind destination.")
+      #-(and win32 x86)
+      (let* ((data (handler-case (sb-ext:with-timeout 3/2 (cl-spec:result-data (outer)))
+                     (sb-ext:timeout () (list :status :watchdog))))
+             (timeout (getf data :timeout)))
+        (ok (eq :timeout (getf data :status)))
+        (ok (eq :cleanup (getf timeout :limit)))
+        (ok (eq :fixture-cleanup (getf timeout :phase)))
+        (ok (equal '(:outer-cleanup :rolled-back) (reverse events))))
+      (setf local-p nil events nil)
+      (ok (eq :escaped (catch 'leave-cleanup (outer))))
+      (ok (equal '(:outer-cleanup :rolled-back) (reverse events))))))
+
+#+(and sbcl sb-thread (not (and win32 x86)))
+(deftest outward-fixture-exit-survives-a-queued-deadline
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)) (events nil))
+    (cl-spec:defspec-function funcall
+      (:args (op function)) (:returns t)
+      (:fixture (:isolation :around) (:version 1) (:recipe (r (member 0)))
+        (:setup (context) (declare (ignore context r))
+          (list (lambda () (throw 'outward (values :escaped 7)))))
+        (:cleanup (context) (declare (ignore context r))
+          (sleep 1/3) (push :hook events))
+        (:around (run) (unwind-protect (funcall run) (push :wrapper events)))))
+    (cl-spec:defproperty leaves-while-rolling-back () (:trials (:normal 1))
+      (unwind-protect
+           (sb-sys:without-interrupts
+             (cl-spec:check-function 'funcall :trials 1 :seed 1 :options '(:cleanup-timeout 1)))
+        (push :caller events)))
+    (dolist (option '(:timeout :trial-timeout))
+      (setf events nil)
+      (ok (equal '(:escaped 7)
+                 (multiple-value-list
+                  (catch 'outward
+                    (cl-spec:run-property 'leaves-while-rolling-back :seed 1
+                                          :options (list option 1/8))))))
+      (ok (equal '(:hook :wrapper :caller) (reverse events))))))
+
+#+(and sbcl sb-thread (not (and win32 x86)))
+(deftest nested-local-fixture-exit-delivers-all-elapsed-enclosing-deadlines
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (hook-finished nil))
+    (cl-spec:defspec-function funcall
+      (:args (op function)) (:returns t)
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (r (member 0)))
+        (:setup (context) (declare (ignore context r))
+          (list (lambda () (throw 'local-exit :escaped))))
+        (:cleanup (context) (declare (ignore context r))
+          (sb-sys:without-interrupts (sleep 1/3) (setf hook-finished t)))))
+    (cl-spec:defproperty middle-catches-fixture-exit () (:trials (:normal 1))
+      (catch 'local-exit
+        (cl-spec:check-function 'funcall :trials 1 :seed 1 :options '(:cleanup-timeout 1)))
+      (sleep 3) t)
+    (cl-spec:defproperty outer-waits-for-middle () (:trials (:normal 1))
+      (cl-spec:run-property 'middle-catches-fixture-exit :seed 1 :options '(:timeout 1/16))
+      (sleep 3) t)
+    (dolist (option '(:timeout :trial-timeout))
+      (setf hook-finished nil)
+      (let* ((data (handler-case
+                       (sb-ext:with-timeout 3/2
+                         (cl-spec:result-data
+                          (cl-spec:run-property 'outer-waits-for-middle :seed 1
+                                                :options (list option 1/8))))
+                     (sb-ext:timeout () (list :status :watchdog))))
+             (timeout (getf data :timeout)))
+        (ok hook-finished)
+        (ok (eq :timeout (getf data :status)))
+        (ok (eq (if (eq option :timeout) :run :trial) (getf timeout :limit)))
+        (ok (eq :property (getf timeout :phase)))
+        (ok (eql 1 (getf timeout :trial)))))))
+
+#+(and sbcl sb-thread (not (and win32 x86)))
+(deftest fixture-exit-can-cross-a-hook-that-masked-the-surviving-clock
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (local-p t) (events nil))
+    (cl-spec:defspec-function funcall
+      (:args (op function)) (:returns t)
+      (:fixture (:isolation :around) (:version 1) (:recipe (r (member 0)))
+        (:setup (context) (declare (ignore context r))
+          (list (lambda () (throw 'exit-hooks (values :escaped 7)))))
+        (:cleanup (context) (declare (ignore context r)) (push :inner events) (sleep 1/2))
+        (:around (run) (unwind-protect (funcall run) (push :inner-rollback events)))))
+    (cl-spec:defspec-function identity
+      (:args (x integer)) (:returns integer)
+      (:fixture (:isolation :around) (:version 1) (:recipe (r (member 0)))
+        (:setup (context) (declare (ignore context)) (list r))
+        (:cleanup (context) (declare (ignore context r))
+          (push :middle events)
+          (cl-spec:check-function 'funcall :trials 1 :seed 1 :options '(:cleanup-timeout 1)))
+        (:around (run) (unwind-protect (funcall run) (push :middle-rollback events)))))
+    (flet ((middle ()
+             (cl-spec:check-function 'identity :trials 1 :seed 1 :options '(:cleanup-timeout 1))))
+      (cl-spec:defproperty catches-outside-hooks () (:trials (:normal 1))
+        (if local-p (catch 'exit-hooks (middle)) (middle))
+        (sleep 3) t))
+    (dolist (option '(:timeout :trial-timeout))
+      (setf local-p t events nil)
+      (let* ((data (handler-case
+                       (sb-ext:with-timeout 3/2
+                         (cl-spec:result-data
+                          (cl-spec:run-property 'catches-outside-hooks :seed 1
+                                                :options (list option 1/8))))
+                     (sb-ext:timeout () (list :status :watchdog))))
+             (timeout (getf data :timeout)))
+        (ok (eq :timeout (getf data :status)))
+        (ok (eq :property (getf timeout :phase)))
+        (ok (eq (if (eq option :timeout) :run :trial) (getf timeout :limit)))
+        (ok (equal '(:middle :inner :inner-rollback :middle-rollback) (reverse events))))
+      (setf local-p nil events nil)
+      (ok (equal '(:escaped 7)
+                 (multiple-value-list
+                  (catch 'exit-hooks
+                    (cl-spec:run-property 'catches-outside-hooks :seed 1
+                                          :options (list option 1/8))))))
+      (ok (equal '(:middle :inner :inner-rollback :middle-rollback) (reverse events))))))
+
+#+(and sbcl sb-thread)
+(deftest fixture-rollback-can-redirect-an-exit-with-its-clock-still-armed
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (resumed nil))
+    (cl-spec:defspec-function funcall
+      (:args (op function)) (:returns t)
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (r (member 0)))
+        (:setup (context) (declare (ignore context r))
+          (list (lambda () (throw 'outward :escaped))))
+        (:cleanup (context) (declare (ignore context r)) nil)))
+    (cl-spec:defproperty redirects-from-rollback () (:trials (:normal 1))
+      (catch 'local-exit
+        (unwind-protect
+             (cl-spec:check-function 'funcall :trials 1 :seed 1 :options '(:cleanup-timeout 1))
+          (throw 'local-exit t)))
+      (setf resumed t)
+      (sleep 3) t)
+    (dolist (option '(:timeout :trial-timeout))
+      (setf resumed nil)
+      (let* ((data (handler-case
+                       (sb-ext:with-timeout 3/2
+                         (catch 'outward
+                           (cl-spec:result-data
+                            (cl-spec:run-property 'redirects-from-rollback :seed 1
+                                                  :options (list option 1/5)))))
+                     (sb-ext:timeout () (list :status :watchdog))))
+             (timeout (getf data :timeout)))
+        (ok resumed)
+        (ok (eq :timeout (getf data :status)))
+        (ok (eq :property (getf timeout :phase)))
+        (ok (eq (if (eq option :timeout) :run :trial) (getf timeout :limit)))))))
 
 #+(and sbcl sb-thread)
 (deftest enclosing-cancellation-cleanup-ignores-descendant-deadlines
