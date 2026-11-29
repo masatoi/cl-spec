@@ -11,7 +11,12 @@
                 #:function-spec #:function-spec-cases #:function-case-name
                 #:function-case-outcome-parts #:function-spec-state-frame)
   (:import-from #:cl-spec/src/ir
-                #:tuple-spec #:reference-spec #:reference-spec-target #:spec-children)
+                #:tuple-spec #:reference-spec #:reference-spec-target #:spec-children
+                #:bounded-collection-spec #:nullable-spec #:not-spec)
+  (:import-from #:cl-spec/src/field-spec #:field-spec #:field-spec-fields
+                #:field-key #:field-value-spec)
+  (:import-from #:cl-spec/src/map-spec #:map-of-spec #:map-spec-key-spec #:map-spec-value-spec)
+  (:import-from #:cl-spec/src/tagged-union #:tagged-union-spec #:find-branch #:branch-spec)
   (:import-from #:cl-spec/src/call-schema #:return-values-spec #:call-arguments-spec)
   (:import-from #:cl-spec/src/state-frame-definition #:state-frame-clauses)
   (:import-from #:cl-spec/src/fixture #:fixture-version #:fixture-isolation)
@@ -451,47 +456,90 @@ and status."
         (validate-fixture-artifact-data data)
         (%make-counterexample-artifact (artifact-record-wire data))))))
 
-(defun shape-field (shape key)
-  "Return a location field and a second value indicating a repeated key."
-  (let ((keys (list key)))
-    (multiple-value-bind (present value tail) (get-properties shape keys)
-      (values value (and present (get-properties (cddr tail) keys))))))
+(defun unique-shape-fields-p (shape keys)
+  "Check that each of the diagnostic fields used for this decision occurs at most once."
+  (let ((seen nil))
+    (loop for (key) on shape by #'cddr
+          when (member key keys)
+            do (when (member key seen) (return nil))
+               (push key seen)
+          finally (return t))))
 
-(defun declared-return-path-p (spec path arity-error-p registry)
-  "Check the recorded indices against the tuple elements and call bindings in SPEC.
-A nested :MISSING-VALUES or :EXTRA-VALUES must end at a fixed-values declaration."
-  (let ((visited nil))
-    (labels ((walk (node steps)
-               (cond
-                 ((null node) nil)
-                 ((and (null steps) (not arity-error-p)) t)
-                 ((typep node '(or tuple-spec call-arguments-spec))
-                  (if steps
-                      (walk (nth (first steps) (spec-children node)) (rest steps))
-                      (typep node 'return-values-spec)))
-                 (t
-                  ;; Wrappers and references may revisit a node without consuming a tuple step.
-                  (unless visited (setf visited (make-hash-table :test #'eq)))
-                  (unless (member steps (gethash node visited) :test #'eq)
-                    (push steps (gethash node visited))
-                    (if (typep node 'reference-spec)
-                        (walk (resolve-definition (reference-spec-target node) :spec registry)
-                              steps)
-                        (some (lambda (child) (walk child steps)) (spec-children node))))))))
-      (walk spec path))))
+(defun declared-arity-error-p (spec kind shape)
+  "Check whether a fixed-values declaration could produce the saved arity evidence."
+  (let ((arity (length (spec-children spec))))
+    (multiple-value-bind (descriptor-p descriptor) (get-properties shape '(:expected))
+      (and (or (eq kind :extra-values) (plusp arity))
+           (unique-shape-fields-p shape '(:expected-length :expected))
+           (eql arity (getf shape :expected-length arity))
+           (or (not descriptor-p)
+               (and (consp descriptor) (eq :values (first descriptor))
+                    (finite-list-p (rest descriptor))
+                    (= arity (length (rest descriptor)))))))))
+
+(defun field-at-saved-key (spec key)
+  "Return the field's child when the saved declaration key identifies one field.
+A compound key was copied by the artifact codec, including in an EQ-keyed record."
+  (let ((match nil))
+    (dolist (field (field-spec-fields spec) match)
+      (let ((name (field-key field)))
+        (when (or (eql key name) (and (or (consp key) (vectorp key)) (same-value-p key name)))
+          (when match (return nil))
+          (setf match (field-value-spec field)))))))
+
+(defun declared-return-path-p (node tuples shape arity-kind registry)
+  "Follow the recorded selectors through the declaration without executing its readers."
+  (multiple-value-bind (branch-p branch) (get-properties shape '(:branch))
+    (let ((fields (getf shape :field-path))
+          (entries (getf shape :entry-path))
+          (branches (getf shape :branch-path (when branch-p (list branch))))
+          (visited nil))
+      (when (and (every #'finite-list-p (list fields entries branches))
+                 (or (not branch-p) (and branch (eq branch (car (last branches))))))
+        (loop while node
+              do (when (and (not (or tuples fields entries branches))
+                            (or (null arity-kind) (typep node 'return-values-spec)))
+                   (return (or (null arity-kind) (declared-arity-error-p node arity-kind shape))))
+                 (cond
+                   ;; These validators forward a child's diagnostic without adding a selector.
+                   ((typep node '(or reference-spec bounded-collection-spec nullable-spec not-spec))
+                    (when (member node visited) (return nil))
+                    (push node visited)
+                    (setf node (if (typep node 'reference-spec)
+                                   (resolve-definition (reference-spec-target node) :spec registry)
+                                   (first (spec-children node)))))
+                   (t
+                    ;; Every edge below consumes a selector. A recursive type may now recur.
+                    (setf visited nil
+                          node
+                          (typecase node
+                            ((or tuple-spec call-arguments-spec)
+                             (when tuples
+                               (let ((index (pop tuples)) (children (spec-children node)))
+                                 (when (< index (length children)) (nth index children)))))
+                            (field-spec
+                             (when fields (field-at-saved-key node (pop fields))))
+                            (map-of-spec
+                             (case (pop entries)
+                               (:key (map-spec-key-spec node))
+                               (:value (map-spec-value-spec node))))
+                            (tagged-union-spec
+                             (when branches
+                               (let ((selected (find-branch node (pop branches))))
+                                 (when selected (branch-spec selected))))))))))))))
 
 (defun fixed-return-position (shape returns registry)
   "Read a declared outer position or :ARITY from one recorded diagnostic."
-  (when (and (finite-list-p shape) (evenp (length shape)))
-    (multiple-value-bind (path repeated-path) (shape-field shape :tuple-path)
-      (multiple-value-bind (kind repeated-kind) (shape-field shape :kind)
-        (unless (or repeated-path repeated-kind)
-          (let ((arity-error-p (member kind '(:missing-values :extra-values))))
-            (cond ((null path) (when arity-error-p :arity))
-                  ((and (consp path) (finite-list-p path)
-                        (every (lambda (step) (typep step '(integer 0 *))) path)
-                        (declared-return-path-p returns path arity-error-p registry))
-                   (first path)))))))))
+  (when (and (finite-list-p shape) (evenp (length shape))
+             (unique-shape-fields-p shape '(:tuple-path :field-path :entry-path
+                                            :branch-path :branch :kind)))
+    (let* ((path (getf shape :tuple-path))
+           (kind (getf shape :kind))
+           (arity-kind (when (member kind '(:missing-values :extra-values)) kind)))
+      (when (and (or path arity-kind)
+                 (finite-list-p path) (every (lambda (step) (typep step '(integer 0 *))) path)
+                 (declared-return-path-p returns path shape arity-kind registry))
+        (if path (first path) :arity)))))
 
 (defun fixed-return-clause (shapes returns registry)
   "Identify a fixed arity failure or the set of declared outer positions that failed."

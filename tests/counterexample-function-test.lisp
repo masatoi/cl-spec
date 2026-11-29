@@ -57,6 +57,13 @@
   (let ((record (recheck-counterexample artifact :state-policy :stateless)))
     (list (getf record :status) (getf record :clause-match))))
 
+(defun recheck-original-return-shape (artifact shape)
+  (let* ((data (cl-spec:counterexample-artifact-data artifact))
+         (signature (getf (getf data :original) :signature)))
+    (setf (third signature) (list (copy-tree shape)))
+    (let ((wire (cl-spec/src/utils/artifact-values:serialize-artifact-value data)))
+      (second (check-saved-clauses (deserialize-counterexample-artifact wire))))))
+
 (deftest recheck-compares-the-selected-observation-without-extra-calls
   (let ((*registry* (make-hash-table-registry))
         (*behavior* :by-input) (*calls* 0) (*post-checks* 0))
@@ -187,6 +194,45 @@
            (artifact (make-counterexample-artifact run)))
       (ok (equal '(:same-failure :same) (check-saved-clauses artifact))))))
 
+(deftest recheck-follows-recorded-field-entry-and-branch-paths
+  (let ((*registry* (make-hash-table-registry)) (*calls* 0)
+        (*behavior* '((:scalar :bad :pair (1 2) :table ((3 4 5))
+                       :variant (:kind :short :item 7)))))
+    (cl-spec:defspec-function clause-target
+      (:args)
+      (:returns
+       (values (plist (:required
+                       (:scalar integer)
+                       (:pair (tuple integer integer))
+                       (:table (alist-of integer (tuple integer integer)))
+                       (:variant (tagged-by :kind
+                                   (:short (plist (:required (:item integer))))
+                                   (:long (plist (:required (:item (tuple integer integer))))))))))))
+    (let ((artifact (make-counterexample-artifact
+                     (check-function 'clause-target :trials 1 :seed 222) :selection :original)))
+      (ok (equal '(:same-failure :same) (check-saved-clauses artifact)))
+      (dolist (selectors '((:field-path (:pair))
+                           (:field-path (:table) :entry-path (:value))
+                           (:field-path (:variant :item) :branch-path (:long) :branch :long)))
+        (ok (eq :same (recheck-original-return-shape
+                       artifact (list* :tuple-path '(0 1) selectors))) (princ-to-string selectors)))
+      (dolist (selectors '((:field-path (:scalar))
+                           (:field-path (:absent))
+                           (:field-path (:pair) :field-path (:scalar))
+                           (:field-path (:table) :entry-path (:key))
+                           (:field-path (:table) :entry-path (:other))
+                           (:field-path (:variant :item) :branch-path (:short))
+                           (:field-path (:variant :item) :branch-path (:long) :branch :short)))
+        (ok (eq :unknown (recheck-original-return-shape
+                          artifact (list* :tuple-path '(0 1) selectors)))
+            (princ-to-string selectors)))
+      ;; This time all three nested positions are witnessed by a live failure.
+      (setf *behavior* '((:scalar 1 :pair (1 :bad) :table ((3 4 :bad))
+                          :variant (:kind :long :item (7 :bad)))))
+      (let ((nested (make-counterexample-artifact
+                     (check-function 'clause-target :trials 1 :seed 222) :selection :original)))
+        (ok (equal '(:same-failure :same) (check-saved-clauses nested)))))))
+
 (deftest recheck-requires-unambiguous-fixed-return-evidence
   (let ((*registry* (make-hash-table-registry)) (*behavior* '(:bad 1)) (*calls* 0))
     (cl-spec:defspec-function clause-target (:args) (:returns (values integer integer)))
@@ -224,6 +270,31 @@
       (ok (equal '(:different-failure :same) (check-saved-clauses artifact)))
       (setf *behavior* '(:bad))
       (ok (equal '(:different-failure :different) (check-saved-clauses artifact))))))
+
+(deftest recheck-verifies-saved-arity-against-the-declaration
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '(1)) (*calls* 0))
+    (cl-spec:defspec-function clause-target (:args) (:returns (values)))
+    (let ((artifact (make-counterexample-artifact
+                     (check-function 'clause-target :trials 1 :seed 222) :selection :original)))
+      (ok (equal '(:same-failure :same) (check-saved-clauses artifact)))
+      (dolist (shape '((:kind :missing-values)
+                       (:kind :missing-values :expected-length 0)
+                       (:kind :extra-values :expected-length 2)
+                       (:kind :extra-values :expected-length nil)
+                       (:kind :extra-values :expected-length 0 :expected-length 1)
+                       (:kind :extra-values :expected (:values (:type integer)))))
+        (ok (eq :unknown (recheck-original-return-shape artifact shape)) (princ-to-string shape)))
+      (ok (eq :same (recheck-original-return-shape artifact '(:kind :extra-values))))))
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '((nil))) (*calls* 0))
+    (cl-spec:register-spec 'nested-values
+                           (cl-spec/src/call-schema:normalize-return-declaration '(values integer)))
+    (cl-spec:defspec-function clause-target (:args) (:returns (values (list-of nested-values))))
+    (let ((artifact (make-counterexample-artifact
+                     (check-function 'clause-target :trials 1 :seed 222) :selection :original)))
+      (ok (eq :same (recheck-original-return-shape
+                     artifact '(:tuple-path (0) :kind :missing-values :expected-length 1))))
+      (ok (eq :unknown (recheck-original-return-shape
+                        artifact '(:tuple-path (0) :kind :extra-values :expected-length 2)))))))
 
 (deftest recheck-needs-a-recorded-post-index
   (let* ((*registry* (make-hash-table-registry)) (*behavior* :fixed) (*calls* 0) (*inputs* nil)

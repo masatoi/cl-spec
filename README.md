@@ -246,8 +246,10 @@ an integer `:returns` failure can become a `:post` failure. The record then has
 - `:unknown` means either observation lacks an identifiable violated function
   clause. Examples include property artifacts, passing or refused rechecks and
   a postcondition that signals an error. A saved case, return position or form
-  index must exist in the matched declaration. Missing or contradictory location
-  evidence, including a repeated field used to locate a return, yields `:unknown`.
+  index must exist in the matched declaration. For a nested position, the recorded
+  field, map side and tagged branch must lead to that position. For a fixed-arity
+  failure, the recorded expected count must agree with the declaration if present.
+  Missing evidence, conflicting selectors or a repeated location field yield `:unknown`.
 
 A predicate in a `:returns` spec can signal an error that validation records as
 `:predicate-errored`. This still identifies the violated `:returns` clause, so a
