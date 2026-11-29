@@ -1240,9 +1240,13 @@ If the exit leaves the clock's scope, a deadline that elapsed during the hook
 allows rollback to finish and the original transfer to reach the caller.
 A deadline still in the future stays armed. It can expire during later
 application rollback or after that rollback redirects control into the run.
-On 32-bit x86 Windows, SBCL
-does not expose the destination to cleanup code, so a locally caught exit can
-still lose the enclosing timeout.
+If the deadline has already expired and rollback replaces the outward exit with
+a second exit caught inside the run, work after the catch can continue until the
+runner regains control. This can occur when interrupts are deferred across both
+the hook and the rollback.
+
+On 32-bit x86 Windows, SBCL does not expose the destination to cleanup code,
+so a locally caught exit can still lose the enclosing timeout.
 
 Foreign calls and code that defers asynchronous interrupts can postpone delivery.
 Fixture hooks and wrapper unwind code still own application resource release.
