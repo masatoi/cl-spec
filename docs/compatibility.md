@@ -160,6 +160,13 @@ state and backend settings are separate from the digest. A target repair may
 change the recheck verdict while keeping the declaration identical.
 [Artifact recheck](../README.md#persisting-and-directly-rechecking-a-counterexample)
 
+Both recheck versions report an independent `:clause-match` field. Its values
+are `:same`, `:different`, and `:unknown`, based on the violated function
+declaration locations in the selected saved and observed failures. A primary
+return failure crossing into a postcondition can have `:status :same-failure`
+and `:clause-match :different`. Older artifacts supply the evidence they
+recorded. A missing location yields `:unknown`.
+
 New `fnv1a64-v2:` digests are stable when a compiler coalesces identical acyclic
 literals. Counterexample rechecks and fixture-result replay select the algorithm
 from the saved digest. Saved `fnv1a64-v1:` digests still depend on the sharing

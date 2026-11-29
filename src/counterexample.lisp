@@ -414,6 +414,71 @@ and status."
         (validate-fixture-artifact-data data)
         (%make-counterexample-artifact (artifact-record-wire data))))))
 
+(defun shape-field (shape key)
+  "Read a location field from a shape plist, returning :AMBIGUOUS for a repeated key."
+  (let ((keys (list key)))
+    (multiple-value-bind (present value tail) (get-properties shape keys)
+      (when present
+        (if (get-properties (cddr tail) keys) :ambiguous value)))))
+
+(defun fixed-return-clause (shapes)
+  "Identify fixed arity or the ordered set of outer return positions that failed."
+  (when (finite-list-p shapes)
+    (let ((positions nil))
+      (dolist (shape shapes)
+        ;; Artifact readers historically accepted opaque shape details.
+        (unless (and (finite-list-p shape) (evenp (length shape)))
+          (return-from fixed-return-clause nil))
+        (let ((path (shape-field shape :tuple-path)))
+          (cond
+            ((and (consp path) (finite-list-p path)
+                  (every (lambda (step) (typep step '(integer 0 *))) path))
+             (push (first path) positions))
+            ((and (null path) (null (rest shapes))
+                  (member (shape-field shape :kind) '(:missing-values :extra-values)))
+             (return-from fixed-return-clause :arity))
+            (t (return-from fixed-return-clause nil)))))
+      (when positions
+        (cons :return-positions
+              (loop for (index next) on (sort positions #'<)
+                    unless (eql index next) collect index))))))
+
+(defun signature-clause (signature)
+  "Read a function declaration location from recorded evidence, or NIL if unavailable."
+  (multiple-value-bind (case-name inner) (case-signature-parts signature)
+    (let ((clause
+            (case (first inner)
+              ((:return-value :return-values)
+               (case (second inner)
+                 (:postcondition
+                  (let ((detail (third inner)))
+                    (when (and (record-p detail '(:post-form))
+                               (typep (getf detail :post-form) '(integer 0 *)))
+                      (list :post (getf detail :post-form)))))
+                 (:return-spec
+                  (if (eq :return-values (first inner))
+                      (fixed-return-clause (third inner))
+                      :returns))))
+              ((:missing-condition :condition-spec) :signals)
+              (:state-postcondition (list :state-post (second inner)))
+              (:state-frame
+               (when (= 3 (length inner))
+                 (list :modifies (second inner)))))))
+      (when clause (list case-name clause)))))
+
+(defun recheck-clause-match (kind saved-signature observed-signature)
+  "Compare two recorded function clause locations independently of shrink identity."
+  (if (and (eq kind :function-spec) observed-signature)
+      (let ((saved (signature-clause saved-signature))
+            (observed (signature-clause observed-signature)))
+        (cond ((not (and saved observed)) :unknown)
+              ;; With a matching digest, a named case on only one side means
+              ;; the other observation cannot place the failure within a case.
+              ((not (eq (null (first saved)) (null (first observed)))) :unknown)
+              ((equal saved observed) :same)
+              (t :different)))
+      :unknown))
+
 (defun recheck-fixture-artifact (data registry state-policy target-revision)
   "Reconstruct one saved recipe through the core checker, without a generator.
 
@@ -421,12 +486,14 @@ As in a version 1 recheck, an error the recheck meets -- a target that is no
 longer defined, say -- is recorded as :CONTRACT-ERROR with the condition's type
 as :DETAIL rather than signalled, so a batch of rechecks reports every artifact."
   (let ((saved (getf data (getf data :selection))))
-    (labels ((result (status &optional detail observation)
+    (labels ((result (status &optional detail observation signature)
                (list :schema-version 2 :record-kind :recheck :status status
                      :name (getf data :name) :entity-kind :function-spec
                      :input-kind :fixture-recipe :selection (getf data :selection)
                      :target-revision target-revision :detail detail
-                     :observation observation)))
+                     :observation observation
+                     :clause-match (recheck-clause-match :function-spec
+                                                         (getf saved :signature) signature))))
       (handler-case
           (let ((definition (resolve-definition (getf data :name) :function-spec registry)))
             (unless definition (return-from recheck-fixture-artifact (result :definition-missing)))
@@ -460,7 +527,7 @@ as :DETAIL rather than signalled, so a batch of rechecks reports every artifact.
                 (t (result (if (failure-identities-match-p
                                 (getf saved :signature) (trial-observation-signature observation))
                                :same-failure :different-failure)
-                           nil projected)))))
+                           nil projected (trial-observation-signature observation))))))
         (error (condition)
           (result :contract-error (type-of condition)))))))
 
@@ -559,7 +626,10 @@ nothing. A version 1 recheck also refuses a definition that now observes state
 REGISTRY resolves the definition and its declared specs. User callbacks retain the
 caller's dynamic *REGISTRY*, as in generated and direct checks. Rechecking inside
 an observed trial contributes no stages or counts to that trial's coverage.
-Returns a :RECHECK record; never mutates the saved artifact or original result.
+Returns a :RECHECK record without mutating the saved artifact or original result.
+:CLAUSE-MATCH compares the selected saved and observed
+function declaration locations (:SAME or :DIFFERENT), or is :UNKNOWN when either
+location is unavailable. It is independent of :STATUS and the shrink comparison.
 In both versions an error the recheck itself meets, such as a target that is no
 longer defined, is recorded as :STATUS :CONTRACT-ERROR rather than signalled.
 A non-artifact, a non-registry or an unknown policy is the caller's mistake, not
@@ -582,7 +652,10 @@ anything runs rather than recorded as :CONTRACT-ERROR."
                      :name (getf data :name) :entity-kind kind
                      :selection (getf data :selection) :detail detail
                      :target-revision target-revision
-                     :failure (when observation (evidence-data observation)))))
+                     :failure (when observation (evidence-data observation))
+                     :clause-match (recheck-clause-match
+                                    kind (getf saved :signature)
+                                    (when observation (trial-observation-signature observation))))))
       (handler-case
           (let ((definition (resolve-definition (getf data :name) kind registry)))
             (unless definition (return-from recheck-counterexample

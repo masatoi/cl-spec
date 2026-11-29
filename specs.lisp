@@ -1677,6 +1677,7 @@ that RECHECK-COUNTEREXAMPLE with :STATE-POLICY :FIXTURE reconstructs once."
      (:required
       (:schema-version (member 1))
       (:record-kind (member :recheck))
+      (:clause-match (member :same :different :unknown))
       (:status (member :same-failure :different-failure :passed :definition-missing
                        :definition-mismatch :incomparable-definition :input-invalid
                        :precondition-rejected :unsupported :contract-error))
