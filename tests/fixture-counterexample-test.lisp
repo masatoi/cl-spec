@@ -19,8 +19,9 @@
            (wire (cl-spec:serialize-counterexample-artifact artifact))
            (restored (cl-spec:deserialize-counterexample-artifact wire)))
       (ok (= 2 (getf (cl-spec:counterexample-artifact-data restored) :artifact-version)))
-      (ok (eq :same-failure
-              (getf (cl-spec:recheck-counterexample restored :state-policy :fixture) :status)))
+      (let ((record (cl-spec:recheck-counterexample restored :state-policy :fixture)))
+        (ok (eq :same-failure (getf record :status)))
+        (ok (eq :same (getf record :clause-match))))
       (setf *mode* :correct)
       (ok (eq :passed
               (getf (cl-spec:recheck-counterexample restored :state-policy :fixture) :status)))
@@ -57,6 +58,7 @@
       (ok (eql 2 (getf data :artifact-version)))
       (ok (equal '(27) (getf (getf data :original) :arguments)))
       (ok (eq :same-failure (getf recheck :status)))
+      (ok (eq :same (getf recheck :clause-match)))
       (ok (eq :return-spec (getf observation :reason)))
       (ok (eq :completed (getf (getf observation :lifecycle) :cleanup))))))
 

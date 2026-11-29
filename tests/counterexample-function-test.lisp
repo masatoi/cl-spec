@@ -45,6 +45,110 @@
 (defun recheck-status (artifact registry)
   (getf (recheck-counterexample artifact :registry registry :state-policy :stateless) :status))
 
+(defvar *post-checks* 0)
+
+(defun clause-target (&optional n)
+  (incf *calls*)
+  (if (eq *behavior* :by-input)
+      (if (zerop n) -1 :bad)
+      (values-list *behavior*)))
+
+(defun check-saved-clauses (artifact)
+  (let ((record (recheck-counterexample artifact :state-policy :stateless)))
+    (list (getf record :status) (getf record :clause-match))))
+
+(deftest recheck-compares-the-selected-observation-without-extra-calls
+  (let ((*registry* (make-hash-table-registry))
+        (*behavior* :by-input) (*calls* 0) (*post-checks* 0))
+    (cl-spec:defgenerator clause-inputs ()
+      (:shrink (arguments) (when (plusp (first arguments)) '((0))))
+      '(2))
+    (cl-spec:defspec-function clause-target
+      (:args (n integer)) (:args-generator clause-inputs) (:returns integer)
+      (:post (progn (incf *post-checks*) (plusp result))))
+    ;; The legacy shrink accepts a primary :RETURNS failure crossing into :POST.
+    (let* ((run (check-function 'clause-target :trials 1 :seed 17))
+           (original (make-counterexample-artifact run :selection :original))
+           (shrunk (make-counterexample-artifact run :selection :shrunk)))
+      (setf *behavior* '(-2) *calls* 0 *post-checks* 0)
+      (ok (equal '(:same-failure :different) (check-saved-clauses original)))
+      (ok (equal '(:same-failure :same) (check-saved-clauses shrunk)))
+      (ok (= 2 *calls* *post-checks*)))))
+
+(deftest fixture-recheck-distinguishes-a-return-to-post-crossing
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '(nil)) (*calls* 0))
+    (cl-spec:defspec-function clause-target
+      (:args) (:returns integer) (:post (plusp result))
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (recipe integer))
+                (:setup (context) nil) (:cleanup (context) nil)))
+    (let* ((run (cl-spec:check-fixture 'clause-target 1))
+           (wire (serialize-counterexample-artifact (make-counterexample-artifact run)))
+           (artifact (deserialize-counterexample-artifact wire)))
+      (setf *behavior* '(-1))
+      (let ((record (recheck-counterexample artifact :state-policy :fixture)))
+        (ok (eq :same-failure (getf record :status)))
+        (ok (eq :different (getf record :clause-match)))
+        (ok (= 2 *calls*))))))
+
+(deftest recheck-compares-post-form-indices-and-named-cases
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '(-1)) (*admit* t) (*calls* 0))
+    (cl-spec:defspec-function clause-target
+      (:args)
+      (:cases
+       (:one (:when *admit*) (:returns integer) (:post (plusp result) (evenp result)))
+       (:two (:when (not *admit*)) (:returns integer) (:post (plusp result) (evenp result)))))
+    (let ((artifact (make-counterexample-artifact (check-function 'clause-target :trials 1))))
+      (ok (equal '(:same-failure :same) (check-saved-clauses artifact)))
+      (setf *behavior* '(1))
+      (ok (equal '(:different-failure :different) (check-saved-clauses artifact)))
+      (setf *admit* nil *behavior* '(-1))
+      (ok (equal '(:different-failure :different) (check-saved-clauses artifact)))
+      ;; If a saved signature omits the selected case, its form index is ambiguous.
+      (let* ((data (cl-spec:counterexample-artifact-data artifact))
+             (saved (getf data :original)))
+        (setf (getf saved :signature) (cddr (getf saved :signature)))
+        (let* ((wire (cl-spec/src/utils/artifact-values:serialize-artifact-value data))
+               (partial (deserialize-counterexample-artifact wire)))
+          (ok (equal '(:different-failure :unknown) (check-saved-clauses partial)))))
+      (setf *behavior* '(2))
+      (ok (equal '(:passed :unknown) (check-saved-clauses artifact))))))
+
+(deftest recheck-uses-declared-return-positions
+  (let ((*registry* (make-hash-table-registry)) (*behavior* '(-1 1)) (*calls* 0))
+    (cl-spec:defspec-function clause-target
+      (:args) (:returns (values (range integer 0 10) (range integer 0 10))))
+    (let* ((artifact (make-counterexample-artifact (check-function 'clause-target :trials 1)))
+           (data (cl-spec:counterexample-artifact-data artifact)))
+      ;; Opposite bounds of the same position have different legacy shapes.
+      (setf *behavior* '(11 1))
+      (ok (equal '(:different-failure :same) (check-saved-clauses artifact)))
+      (setf *behavior* '(1 -1))
+      (ok (equal '(:different-failure :different) (check-saved-clauses artifact)))
+      (setf *behavior* '(-1 -1))
+      (ok (equal '(:different-failure :different) (check-saved-clauses artifact)))
+      ;; An older or incomplete signature can identify a return failure without a position.
+      (setf (third (getf (getf data :original) :signature)) '((:kind :range)))
+      (let* ((wire (cl-spec/src/utils/artifact-values:serialize-artifact-value data))
+             (saved (deserialize-counterexample-artifact wire)))
+        (ok (equal '(:different-failure :unknown) (check-saved-clauses saved)))))))
+
+(deftest recheck-identifies-the-fixed-arity-clause
+  (let ((*registry* (make-hash-table-registry)) (*behavior* nil) (*calls* 0))
+    (cl-spec:defspec-function clause-target (:args) (:returns (values integer)))
+    (let ((artifact (make-counterexample-artifact (check-function 'clause-target :trials 1))))
+      (setf *behavior* '(1 2))
+      (ok (equal '(:different-failure :same) (check-saved-clauses artifact)))
+      (setf *behavior* '(:bad))
+      (ok (equal '(:different-failure :different) (check-saved-clauses artifact))))))
+
+(deftest recheck-needs-a-recorded-post-index
+  (let* ((*registry* (make-hash-table-registry)) (*behavior* :fixed) (*calls* 0) (*inputs* nil)
+         (definition (contract *registry* :return-spec 'integer :postconditions '(nil)
+                               :postcondition-function (lambda (value) (declare (ignore value))
+                                                         nil)))
+         (artifact (make-counterexample-artifact (check-function definition :trials 1))))
+    (ok (equal '(:different-failure :unknown) (check-saved-clauses artifact)))))
+
 (deftest recheck-selects-original-and-accepted-shrunk-inputs
   (let* ((registry (make-hash-table-registry)) (*behavior* :bad) (*calls* 0) (*inputs* nil)
          (definition (contract registry :argument-specs '((x (range integer 10 10000)))
@@ -121,7 +225,9 @@
     (setf *behavior* :simple-error)
     (ok (eq :passed (recheck-status artifact registry)))
     (setf *behavior* :type-error)
-    (ok (eq :different-failure (recheck-status artifact registry)))))
+    (let ((record (recheck-counterexample artifact :registry registry :state-policy :stateless)))
+      (ok (eq :different-failure (getf record :status)))
+      (ok (eq :same (getf record :clause-match))))))
 
 (deftest returns-recheck-observes-target-repair
   (let* ((registry (make-hash-table-registry)) (*behavior* :bad) (*calls* 0) (*inputs* nil)

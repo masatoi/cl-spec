@@ -219,6 +219,7 @@
            (state (getf (getf (getf recheck :observation) :observation) :state))
            (frame (getf state :frame)))
       (ok (eq :same-failure (getf recheck :status)))
+      (ok (eq :same (getf recheck :clause-match)))
       (ok (equal '(:present nil) (getf frame :before)))
       (ok (equal '(:present t :value (:balance 9)) (getf frame :after))))))
 

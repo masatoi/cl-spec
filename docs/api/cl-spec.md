@@ -1082,7 +1082,10 @@ nothing. A version 1 recheck also refuses a definition that now observes state
 REGISTRY resolves the definition and its declared specs. User callbacks retain the
 caller's dynamic *REGISTRY*, as in generated and direct checks. Rechecking inside
 an observed trial contributes no stages or counts to that trial's coverage.
-Returns a :RECHECK record; never mutates the saved artifact or original result.
+Returns a :RECHECK record without mutating the saved artifact or original result.
+:CLAUSE-MATCH compares the selected saved and observed
+function declaration locations (:SAME or :DIFFERENT), or is :UNKNOWN when either
+location is unavailable. It is independent of :STATUS and the shrink comparison.
 In both versions an error the recheck itself meets, such as a target that is no
 longer defined, is recorded as :STATUS :CONTRACT-ERROR rather than signalled.
 A non-artifact, a non-registry or an unknown policy is the caller's mistake, not

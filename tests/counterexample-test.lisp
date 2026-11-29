@@ -37,6 +37,7 @@
            (failure (getf recheck :failure)))
       (ok (eql 1 (getf data :artifact-version)))
       (ok (eq :same-failure (getf recheck :status)))
+      (ok (eq :unknown (getf recheck :clause-match)))
       (ok (equal '(4) (getf failure :arguments)))
       (ok (eq :predicate-false (getf failure :reason))))))
 

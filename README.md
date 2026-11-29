@@ -229,6 +229,26 @@ Its `:status` distinguishes `:same-failure`, `:different-failure`, `:passed`,
 `:definition-missing`, `:definition-mismatch`, `:incomparable-definition`,
 `:input-invalid`, `:precondition-rejected`, `:unsupported` and `:contract-error`.
 
+For both stateless and fixture rechecks, `:clause-match` compares the selected
+saved function failure with the new observation. For example, if a target that
+must return a nonnegative integer used to return `nil` and now returns `-1`,
+an integer `:returns` failure can become a `:post` failure. The record then has
+`:status :same-failure` under the legacy primary-return comparison and
+`:clause-match :different`.
+
+- `:same` means both violations identify the same declaration location within
+  the same named case, or within a case-less contract. A primary `:returns` or
+  `:signals` clause has one location. Fixed multiple returns distinguish arity
+  from the set of failed return positions. Postconditions and state postconditions
+  use the failed form's index, and `:modifies` uses the declared observer name.
+- `:different` means the identified locations differ. A change in actual values,
+  or in the diagnostic for a single return position, can leave the location the same.
+- `:unknown` means either observation lacks an identifiable violated function
+  clause. This includes property artifacts, passing or refused rechecks, callback
+  errors and saved postconditions with no recorded form index.
+
+Clause comparison reads recorded evidence and calls no predicates or targets.
+
 Generated checks, direct checks and artifact rechecks use the supplied
 `:registry` to resolve the contract and its declared specs. User code runs with
 the caller's dynamic `cl-spec:*registry*`. For example, a postcondition that
