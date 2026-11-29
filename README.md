@@ -1236,8 +1236,11 @@ When a non-local exit crosses a timed fixture cleanup, its destination matters.
 If a property catches the exit within its run or trial, a deadline that expired
 during the hook stops the property before work after the catch can continue.
 The same rule applies to a catch inside an enclosing timed cleanup hook.
-If the exit leaves the clock's scope, the caller receives the original transfer
-and the fixture wrapper can finish its rollback. On 32-bit x86 Windows, SBCL
+If the exit leaves the clock's scope, a deadline that elapsed during the hook
+allows rollback to finish and the original transfer to reach the caller.
+A deadline still in the future stays armed. It can expire during later
+application rollback or after that rollback redirects control into the run.
+On 32-bit x86 Windows, SBCL
 does not expose the destination to cleanup code, so a locally caught exit can
 still lose the enclosing timeout.
 
