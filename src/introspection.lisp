@@ -51,9 +51,7 @@
                 #:member-spec
                 #:member-spec-values
                 #:range-spec
-                #:range-spec-base-type
-                #:range-spec-minimum
-                #:range-spec-maximum
+                #:range-constraints
                 #:instance-of-spec
                 #:instance-of-spec-class-name
                 #:bounded-collection-spec
@@ -144,10 +142,8 @@ SPEC->DATA, where the definition-level attributes live (PR review)."))
   (list* :values (member-spec-values spec) (call-next-method)))
 
 (defmethod node-attributes ((spec range-spec))
-  (list* :base-type (range-spec-base-type spec)
-         :min (range-spec-minimum spec)
-         :max (range-spec-maximum spec)
-         (call-next-method)))
+  (multiple-value-bind (minimum maximum base-type) (range-constraints spec)
+    (list* :base-type base-type :min minimum :max maximum (call-next-method))))
 
 (defmethod node-attributes ((spec instance-of-spec))
   (list* :class-name (instance-of-spec-class-name spec) (call-next-method)))

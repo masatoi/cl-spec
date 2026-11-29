@@ -23,9 +23,7 @@
                 #:member-spec
                 #:member-spec-values
                 #:range-spec
-                #:range-spec-base-type
-                #:range-spec-minimum
-                #:range-spec-maximum
+                #:range-constraints
                 #:instance-of-spec
                 #:instance-of-spec-class-name
                 #:bounded-collection-spec
@@ -130,7 +128,8 @@ this generic; the default only identifies the node kind."))
   (list* :member (member-spec-values spec)))
 
 (defmethod expected-descriptor ((spec range-spec))
-  (list :range :min (range-spec-minimum spec) :max (range-spec-maximum spec)))
+  (multiple-value-bind (minimum maximum) (range-constraints spec)
+    (list :range :min minimum :max maximum)))
 
 (defmethod expected-descriptor ((spec instance-of-spec))
   (list :instance-of (instance-of-spec-class-name spec)))
@@ -249,26 +248,26 @@ VALUE satisfies SPEC.  PATH is the accumulated position, innermost first."))
 
 (defmethod compile-node ((spec range-spec) context)
   (declare (ignore context))
-  (let ((base-type (or (range-spec-base-type spec) 'real))
-        (minimum (range-spec-minimum spec))
-        (maximum (range-spec-maximum spec))
-        (expected (expected-descriptor spec)))
-    (lambda (value path)
-      (cond
-        ((not (typep value base-type))
-         (list (error-datum :type-failed path value :expected expected)))
-        ;; Testing (< VALUE MINIMUM) alone admits NaN, because the comparison
-        ;; is false, or signals under the default traps; NaN lies inside no
-        ;; interval, so it is refused before either bound is compared.
-        ((not-a-number-p value)
-         (list (error-datum :out-of-range path value
-                            :expected expected :violated-bound :not-a-number)))
-        ((and (not (eq minimum :unbounded)) (< value minimum))
-         (list (error-datum :out-of-range path value
-                            :expected expected :violated-bound :minimum)))
-        ((and (not (eq maximum :unbounded)) (> value maximum))
-         (list (error-datum :out-of-range path value
-                            :expected expected :violated-bound :maximum)))))))
+  (multiple-value-bind (minimum maximum declared-type base-type) (range-constraints spec)
+    (declare (ignore declared-type))
+    (let ((expected (expected-descriptor spec)))
+      (lambda (value path)
+        (cond
+          ((not (typep value base-type))
+           (list (error-datum :type-failed path value
+                              :expected expected :expected-base-type base-type)))
+          ;; Testing (< VALUE MINIMUM) alone admits NaN, because the comparison
+          ;; is false, or signals under the default traps; NaN lies inside no
+          ;; interval, so it is refused before either bound is compared.
+          ((not-a-number-p value)
+           (list (error-datum :out-of-range path value
+                              :expected expected :violated-bound :not-a-number)))
+          ((and (not (eq minimum :unbounded)) (< value minimum))
+           (list (error-datum :out-of-range path value
+                              :expected expected :violated-bound :minimum)))
+          ((and (not (eq maximum :unbounded)) (> value maximum))
+           (list (error-datum :out-of-range path value
+                              :expected expected :violated-bound :maximum))))))))
 
 (defmethod compile-node ((spec instance-of-spec) context)
   (declare (ignore context))
@@ -1038,7 +1037,8 @@ are still returned, but their :PATH is not rendered and must not be read."
   (:valid <boolean> :spec <symbol> :value <value> :path () :errors (<plist> ...))
 
 This is the primary representation; EXPLAIN, condition reports and any JSON or
-MCP projection are derived from it.
+MCP projection are derived from it. A range type failure includes :EXPECTED-BASE-TYPE
+(the declared type, or REAL by default) alongside the bounds in :EXPECTED.
 
 A value nested more than *REFERENCE-DEPTH-LIMIT* references deep signals
 VALIDATION-DEPTH-EXCEEDED instead of an answer, as VALIDP and VALIDATE do."

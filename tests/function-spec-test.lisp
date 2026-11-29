@@ -1424,13 +1424,14 @@ macro expansions would need the lint exemption that file carries."
     ;; FAILURE-SHAPE keeps a whitelist, so a key nobody has classified is dropped --
     ;; and if it came from the spec, two different failures would compare equal.
     ;; This enumerates the keys the explainer produces and fails when one is neither
-    ;; kept by the shape nor known to be value-derived, so the decision is made here
-    ;; rather than in review.
+    ;; kept by the shape nor explicitly diagnostic-only.
     (let ((seen '())
           (kept (append cl-spec/src/function-spec::*failure-shape-keys*
                         cl-spec/src/function-spec::*failure-shape-containers*))
-          (value-derived '(:actual :actual-length :path :condition-report :key
-                           :actual-test :observed-tag :actual-count)))
+          ;; :EXPECTED-BASE-TYPE supplements the bounds-only range descriptor.
+          ;; V1 failure signatures predate this detail.
+          (omitted '(:actual :actual-length :path :condition-report :key
+                     :actual-test :observed-tag :actual-count :expected-base-type)))
       (dolist (form '((type integer) (range 0 10) (member 1 2) (satisfies oddp)
                       (satisfies demo-noisy-predicate) (list-of integer)
                       (vector-of integer) (tuple integer string) (not integer)
@@ -1498,6 +1499,7 @@ macro expansions would need the lint exemption that file carries."
             (setf seen (explained-error-keys datum seen)))))
       (testing "the audit itself saw the keys it is meant to check"
         (ok (member :kind seen))
+        (ok (member :expected-base-type seen))
         (ok (member :actual seen))
         (ok (member :field-path seen))
         (ok (member :minimum-length seen))
@@ -1507,10 +1509,10 @@ macro expansions would need the lint exemption that file carries."
         (ok (member :minimum-count seen))
         (ok (member :maximum-count seen))
         (ok (member :actual-count seen)))
-      (testing "a key is never both kept and value-derived"
-        (ok (null (intersection kept value-derived))))
-      (testing "and every key it saw is either kept or known to be value-derived"
-        (ok (null (set-difference seen (append kept value-derived))))))))
+      (testing "retained and diagnostic-only keys are disjoint"
+        (ok (null (intersection kept omitted))))
+      (testing "every observed key has a classification"
+        (ok (null (set-difference seen (append kept omitted))))))))
 
 (deftest call-layout-cache-tracks-current-declarations
   (let* ((contract (make-instance 'function-spec :name 'demo-adds

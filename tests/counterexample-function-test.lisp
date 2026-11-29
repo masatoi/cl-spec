@@ -225,6 +225,22 @@
     (setf *behavior* :type-error)
     (ok (eq :different-failure (recheck-status artifact registry)))))
 
+(deftest rechecks-a-historical-range-type-failure
+  ;; The artifact was written by 358141c with the return type failure for 1/2.
+  (let ((*registry* (make-hash-table-registry))
+        (*generator-backend* nil))
+    (cl-spec/src/dsl:defspec-function identity
+      (:args (x (member 1/2)))
+      (:returns (range integer 0 10)))
+    (let* ((path (asdf:system-relative-pathname "cl-spec"
+                                                "tests/fixtures/range-type-failure-v1.av1"))
+           (artifact (deserialize-counterexample-artifact (uiop:read-file-string path)))
+           (report (recheck-counterexample artifact :state-policy :stateless)))
+      (ok (eq :same-failure (getf report :status)))
+      (ok (equal '(:return-value :return-spec
+                   ((:kind :type-failed :expected (:range :min 0 :max 10))))
+                 (getf (getf report :failure) :signature))))))
+
 (deftest recheck-precondition-refuses-without-target-call
   (let* ((registry (make-hash-table-registry)) (*behavior* :bad) (*calls* 0) (*inputs* nil)
          (*admit* t)

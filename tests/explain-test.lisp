@@ -71,6 +71,22 @@
   (testing "RANGE rejects a value of the wrong type before comparing"
     (ok (eq :type-failed (getf (first (errors-for '(range 1 100) "x")) :kind)))))
 
+(deftest range-type-errors-name-the-effective-base-type
+  (loop for (form value base-type path)
+          in '(((range integer 0 10) 1/2 integer nil)
+               ((range real 0 10) :bad real nil)
+               ((list-of (range 0 10)) (1 :bad) real (1)))
+        for report = (explain-data (normalize-spec-form form) value)
+        for datum = (first (getf report :errors))
+        do (ok (eq :type-failed (getf datum :kind)))
+           (ok (eq base-type (getf datum :expected-base-type)))
+           (ok (equal '(:range :min 0 :max 10) (getf datum :expected)))
+           (ok (equal path (getf datum :path))))
+  (ok (null (errors-for '(range real 0 10) 1/2)))
+  (let ((datum (first (errors-for '(range integer 0 10) 11))))
+    (ok (eq :out-of-range (getf datum :kind)))
+    (ok (eq :maximum (getf datum :violated-bound)))))
+
 (defun quiet-nan ()
   "Return a double-float quiet NaN without letting the compiler fold it away."
   #+sbcl

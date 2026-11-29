@@ -28,7 +28,7 @@
                 #:reference-spec #:reference-spec-target
                 #:predicate-spec #:predicate-spec-predicate
                 #:member-spec #:member-spec-values
-                #:range-spec #:range-spec-base-type #:range-spec-minimum #:range-spec-maximum
+                #:range-spec #:range-constraints
                 #:instance-of-spec #:instance-of-spec-class-name
                 #:and-spec #:or-spec #:not-spec #:nullable-spec
                 #:bounded-collection-spec #:collection-constraint-plist
@@ -194,9 +194,8 @@ now complete; until it does, its digest stays incomplete rather than trusted."))
   (list :values (member-spec-values definition)))
 
 (defmethod definition-constraints ((definition range-spec))
-  (list :base (range-spec-base-type definition)
-        :minimum (range-spec-minimum definition)
-        :maximum (range-spec-maximum definition)))
+  (multiple-value-bind (minimum maximum base-type) (range-constraints definition)
+    (list :base base-type :minimum minimum :maximum maximum)))
 
 (defmethod definition-constraints ((definition instance-of-spec))
   (list :class (instance-of-spec-class-name definition)))

@@ -669,7 +669,8 @@ Return a plist describing whether VALUE satisfies SPEC-DESIGNATOR and why not.
   (:valid <boolean> :spec <symbol> :value <value> :path () :errors (<plist> ...))
 
 This is the primary representation; EXPLAIN, condition reports and any JSON or
-MCP projection are derived from it.
+MCP projection are derived from it. A range type failure includes :EXPECTED-BASE-TYPE
+(the declared type, or REAL by default) alongside the bounds in :EXPECTED.
 
 A value nested more than *REFERENCE-DEPTH-LIMIT* references deep signals
 VALIDATION-DEPTH-EXCEEDED instead of an answer, as VALIDP and VALIDATE do.
