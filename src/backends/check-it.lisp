@@ -29,7 +29,7 @@
                 #:trial-observation-condition)
   (:import-from #:cl-spec/src/backends/call-generators
                 #:call-arguments-generator #:call-generator-children #:call-generator-removable-p
-                #:call-generator-rest-driven-p)
+                #:call-generator-validates-draw-p)
   (:import-from #:check-it
                 #:*num-trials*
                 #:generate
@@ -59,7 +59,7 @@
                 #:*generator-backend*
                 #:compile-generator
                 #:generate-value
-                #:run-generated-test
+                #:run-generated-test #:invalid-generated-input-outcome
                 #:backend-default-trials #:backend-capabilities
                 #:backend-reports-generation)
   (:import-from #:cl-spec/src/generation-request
@@ -84,6 +84,7 @@
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
   (:import-from #:cl-spec/src/ir #:spec-generator-name)
   (:import-from #:cl-spec/src/validator #:compile-validator)
+  (:import-from #:cl-spec/src/explain #:compile-explainer)
   (:import-from #:cl-spec/src/property
                 #:property-arguments #:property-argument-schema #:property-arguments-spec
                 #:property-metadata)
@@ -216,16 +217,18 @@ distribution no run draws (§73.4 #6)."
   (declare (ignore backend))
   t)
 
-(defun validate-generated-arguments (name validator arguments)
-  "Reject invalid whole argument sets before evaluating a contract."
-  (let ((before (snapshot-value arguments)))
-    (unless (and (finite-list-p arguments) (funcall validator arguments))
-      (error 'invalid-generated-arguments :generator name
-             :value before :reason "the argument set does not satisfy its schema"))
-    (unless (same-value-p before arguments)
-      (error 'invalid-generated-arguments :generator name
-             :value before :reason "validation mutated the generated argument set")))
-  arguments)
+(defun generated-arguments-error (name explainer arguments)
+  "Return the admission condition for ARGUMENTS, or NIL after one successful check."
+  (let* ((before (snapshot-value arguments))
+         (errors (if (finite-list-p arguments)
+                     (funcall explainer arguments nil)
+                     (list (list :kind :not-a-list :path nil))))
+         (reason (cond (errors "the argument set does not satisfy its schema")
+                       ((not (same-value-p before arguments))
+                        "validation mutated the generated argument set"))))
+    (when reason
+      (make-condition 'invalid-generated-arguments :generator name :value before
+                      :reason reason :errors (snapshot-value errors)))))
 
 (defun bounded-candidate-list (candidates limit)
   "Return a refusal keyword and inspected count, or NIL for a finite admissible batch.
@@ -579,18 +582,31 @@ target never produced is not a reduction of it."
          (shrink-p (getf (property-metadata property) :shrink t))
          (schema (with-run-phase (:generation) (property-argument-schema property)))
          (custom-name (spec-generator-name schema))
-         (whole-validator (with-run-phase (:generation)
-                            (compile-validator schema :context context)))
+         (explainer (with-run-phase (:generation) (compile-explainer schema :context context)))
+         (whole-validator (lambda (arguments) (null (funcall explainer arguments nil))))
          (compiled (with-run-phase (:generation)
                      (compile-argument-generator backend property schema context)))
          (generator (compiled-generator-generator compiled))
+         (validated-draw-p (call-generator-validates-draw-p generator))
          (custom (input-custom-generator schema generator context))
          (capabilities (compiled-capabilities generator custom shrink-p))
+         (validate-draw
+           (unless validated-draw-p
+             (lambda ()
+               (let ((condition (generated-arguments-error
+                                 custom-name explainer (cached-value generator))))
+                 (when condition
+                   ;; Whole-argument and flexible-call generators signal invalid output.
+                   (when (or custom-name (typep generator 'call-arguments-generator))
+                     (error condition))
+                   (return-from run-check-it-test
+                     (invalid-generated-input-outcome
+                      condition (check-it-progress-trials progress)
+                      (check-it-progress-rejected progress) capabilities)))))))
          (coverage-targets (with-run-phase (:generation) (prepare-coverage-plan property))))
     (check-argument shrink-budget '(integer 0 100000) 'run-generated-test :shrink-budget)
     (setf (check-it-progress-capabilities progress) capabilities)
-    (when (or custom-name (typep generator 'call-arguments-generator))
-      (unless (deferred-coverage-p) (coverage-enable-stage :domain-valid)))
+    (unless (deferred-coverage-p) (coverage-enable-stage :domain-valid))
     (with-generation-environment
         ((max *base-size* (compiled-generator-size compiled))
          :trials trials)
@@ -614,15 +630,7 @@ target never produced is not a reduction of it."
                                  (error condition))))
                          (observe-coverage-trial
                           property (cached-value generator) :context context :generated t
-                          :domain-valid (and (typep generator 'call-arguments-generator)
-                                             (call-generator-rest-driven-p generator))
-                          :validator
-                          (when (or custom-name
-                                    (and (typep generator 'call-arguments-generator)
-                                         (not (call-generator-rest-driven-p generator))))
-                            (lambda ()
-                              (validate-generated-arguments custom-name whole-validator
-                                                            (cached-value generator))))))))
+                          :domain-valid validated-draw-p :validator validate-draw))))
                  (record-checked-trial property trial original)
                  (when (observation-failure-p original)
                    (let ((accepted nil) (different nil) (report nil)

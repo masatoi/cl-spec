@@ -47,6 +47,7 @@
            #:invalid-generator-form-reason
            #:invalid-generated-arguments #:invalid-generated-arguments-generator
            #:invalid-generated-arguments-value #:invalid-generated-arguments-reason
+           #:invalid-generated-arguments-errors
            #:invalid-call-arguments
            #:invalid-call-arguments-function
            #:invalid-call-arguments-arguments
@@ -352,17 +353,19 @@ produce values from a body called without the bindings its author wrote."))
 
 (define-condition invalid-generated-arguments (cl-spec-error)
   ((generator :initarg :generator :reader invalid-generated-arguments-generator
-              :documentation "Name of the argument-set generator that produced invalid output.")
+              :documentation "Name of the whole-argument generator, or NIL for independent draws.")
    (value :initarg :value :reader invalid-generated-arguments-value
-          :documentation "Snapshot of the invalid generated argument set.")
+          :documentation "Snapshot of the generated argument list before validation.")
    (reason :initarg :reason :reader invalid-generated-arguments-reason
-           :documentation "Why the generated value cannot be used as arguments."))
+           :documentation "Why the generated value cannot be used as arguments.")
+   (errors :initarg :errors :initform nil :reader invalid-generated-arguments-errors
+           :documentation "Local argument-schema errors from the admission check."))
   (:report (lambda (condition stream)
              (with-bounded-printing (:one-line t)
                (format stream "Argument generator ~S produced invalid arguments: ~A."
                        (invalid-generated-arguments-generator condition)
                        (invalid-generated-arguments-reason condition)))))
-  (:documentation "Signalled before invoking a target when an argument-set draw is invalid."))
+  (:documentation "A generated argument set failed validation before the trial."))
 
 (define-condition invalid-call-arguments (cl-spec-error)
   ((function :initarg :function
