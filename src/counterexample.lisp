@@ -247,9 +247,9 @@ and status."
   "Recognize a failure identity that contains schema-owned EXPLAIN descriptors."
   (member reason '(:return-spec :condition-spec)))
 
-(defun artifact-diagnostic-signature (signature)
-  "Represent reused diagnostic descriptors as a tree within the artifact limits."
-  (decode-artifact-value (encode-artifact-value signature :expand-sharing t)))
+(defun artifact-diagnostic-value (value)
+  "Represent shared schema-owned diagnostic data as a tree within the artifact limits."
+  (decode-artifact-value (encode-artifact-value value :expand-sharing t)))
 
 (defun same-diagnostic-header-p (original current)
   "Check the case, outcome and reason or condition type before copying diagnostic shapes."
@@ -265,7 +265,7 @@ and status."
       (and (diagnostic-signature-p reason)
            (same-diagnostic-header-p original current)
            (handler-case
-               (failure-identities-match-p original (artifact-diagnostic-signature current))
+               (failure-identities-match-p original (artifact-diagnostic-value current))
              ;; A larger or unsupported new diagnostic cannot equal the saved tree.
              (artifact-value-error () nil)))))
 
@@ -275,7 +275,7 @@ and status."
     (let ((evidence (getf data selection)))
       (when (diagnostic-signature-p (getf evidence :reason))
         (setf (getf evidence :signature)
-              (checked-codec #'artifact-diagnostic-signature (getf evidence :signature))))))
+              (checked-codec #'artifact-diagnostic-value (getf evidence :signature))))))
   (handler-case (serialize-artifact-value data)
     (artifact-value-error (condition)
       (unless (member (artifact-value-error-reason condition)
@@ -478,14 +478,19 @@ and status."
                     (= arity (length (rest descriptor)))))))))
 
 (defun field-at-saved-key (spec key)
-  "Return the field's child when the saved declaration key identifies one field.
-A compound key was copied by the artifact codec, including in an EQ-keyed record."
-  (let ((match nil))
-    (dolist (field (field-spec-fields spec) match)
-      (let ((name (field-key field)))
-        (when (or (eql key name) (and (or (consp key) (vectorp key)) (same-value-p key name)))
-          (when match (return nil))
-          (setf match (field-value-spec field)))))))
+  "Return the child when one declared field matches the persisted form of KEY."
+  (flet ((key-tree (value)
+           (when (or (consp value) (vectorp value))
+             (handler-case (artifact-diagnostic-value value)
+               (artifact-value-error () nil)))))
+    (let ((tree (key-tree key)) (match nil))
+      (dolist (field (field-spec-fields spec) match)
+        (let ((name (field-key field)))
+          ;; AV1 copies compound keys and expands sharing in diagnostic data.
+          ;; Even distinct EQ keys may therefore have the same persisted tree.
+          (when (or (eql key name) (and tree (same-value-p tree (key-tree name))))
+            (when match (return nil))
+            (setf match (field-value-spec field))))))))
 
 (defun declared-return-path-p (node tuples shape arity-kind registry)
   "Follow the recorded selectors through the declaration without executing its readers."

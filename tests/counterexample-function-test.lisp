@@ -207,7 +207,8 @@
                        (:table (alist-of integer (tuple integer integer)))
                        (:variant (tagged-by :kind
                                    (:short (plist (:required (:item integer))))
-                                   (:long (plist (:required (:item (tuple integer integer))))))))))))
+                                   (:long (plist (:required
+                                                 (:item (tuple integer integer))))))))))))
     (let ((artifact (make-counterexample-artifact
                      (check-function 'clause-target :trials 1 :seed 222) :selection :original)))
       (ok (equal '(:same-failure :same) (check-saved-clauses artifact)))
@@ -232,6 +233,28 @@
       (let ((nested (make-counterexample-artifact
                      (check-function 'clause-target :trials 1 :seed 222) :selection :original)))
         (ok (equal '(:same-failure :same) (check-saved-clauses nested)))))))
+
+(deftest recheck-resolves-persisted-compound-field-keys
+  (dolist (test '(equal eq))
+    (let* ((*registry* (make-hash-table-registry)) (*calls* 0)
+           (segment (list :segment))
+           (declared-key (list segment segment))
+           (other-key (list (list :segment) (list :segment)))
+           (ambiguous (eq test 'eq))
+           (*behavior* (list (list (cons (if ambiguous declared-key other-key) '(1 :bad))))))
+      ;; EQ admits two distinct declared keys that AV1 represents as the same tree.
+      (cl-spec:register-spec
+       'compound-record
+       (cl-spec:normalize-spec-form
+        `(alist (:test ,test) (:required (,declared-key (tuple integer integer)))
+                ,@(when ambiguous `((:optional (,other-key integer)))))))
+      (cl-spec:defspec-function clause-target (:args) (:returns (values compound-record)))
+      (let* ((run (check-function 'clause-target :trials 1 :seed 222))
+             (artifact (make-counterexample-artifact run :selection :original))
+             (wire (serialize-counterexample-artifact artifact))
+             (saved (deserialize-counterexample-artifact wire)))
+        (ok (equal (list :same-failure (if ambiguous :unknown :same)) (check-saved-clauses saved)))
+        (ok (= *calls* 2))))))
 
 (deftest recheck-requires-unambiguous-fixed-return-evidence
   (let ((*registry* (make-hash-table-registry)) (*behavior* '(:bad 1)) (*calls* 0))
