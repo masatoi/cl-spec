@@ -25,7 +25,7 @@
 (defstruct (deadline-clock (:constructor make-deadline-clock (deadline expire phase))
                            (:copier nil))
   "An armed clock in the current thread."
-  deadline expire phase)
+  deadline expire phase boundary)
 
 (defvar *run-limits* nil)
 (defvar *active-run-limits* nil)
@@ -134,13 +134,20 @@
   (when cleanup (record-timeout-cleanup owner cleanup))
   (throw (run-limits-tag owner) nil))
 
+#+(and sbcl sb-thread (not (and win32 x86)))
+(defmacro current-unwind-block ()
+  "Read the current thread's unwind-protect link using this SBCL's representation."
+  (let ((accessor (find-symbol "CURRENT-UWP-BLOCK-SAP" "SB-DI")))
+    (if (and accessor (macro-function accessor))
+        `(,accessor)
+        '(sb-int:descriptor-sap sb-vm::*current-unwind-protect-block*))))
+
 (defun call-before-deadline (deadline on-timeout function &optional phase)
   #-(and sbcl sb-thread) (declare (ignore phase))
   (if (null deadline)
       (funcall function)
       #+(and sbcl sb-thread)
       (let* ((scope (make-deadline-clock deadline on-timeout phase))
-             (*timer-scopes* (cons scope *timer-scopes*))
              (active t)
              (timer (sb-ext:make-timer
                      (lambda ()
@@ -148,7 +155,10 @@
                          (funcall on-timeout))))))
         (sb-sys:without-interrupts
           (unwind-protect
-               (let ((remaining (- deadline (get-internal-real-time))))
+               (let ((remaining (- deadline (get-internal-real-time)))
+                     (*timer-scopes* (cons scope *timer-scopes*)))
+                 #-(and win32 x86)
+                 (setf (deadline-clock-boundary scope) (current-unwind-block))
                  (when (<= remaining 0) (funcall on-timeout))
                  (sb-ext:schedule-timer timer (/ remaining internal-time-units-per-second))
                  (multiple-value-prog1 (sb-sys:with-local-interrupts (funcall function))
@@ -278,8 +288,43 @@
   (setf (timed-phase-cleanup phase)
         (retain-incomplete-cleanup (timed-phase-cleanup phase) cleanup)))
 
+#+(and sbcl sb-thread (not (and win32 x86)))
+(defmacro observing-unwind-destination ((destination protected) &body observation)
+  "Observe the live destination of a non-local exit, then continue its original transfer.
+SBCL's INSPECT-UNWINDING translator is used by its thread entry point but is
+not retained in delivered cores. Use its two native cleanup calling conventions."
+  (let* ((done (gensym "DONE")) (exit (gensym "EXIT"))
+         (entry `(block ,exit
+                   (sb-c::%within-cleanup :unwind-protect
+                     (sb-c::%unwind-protect (sb-c::%escape-fun ,exit) nil)
+                     (return-from ,done ,protected))))
+         (policy '(declare (optimize (sb-c::insert-debug-catch 0)))))
+    `(block ,done
+       ,(if (sb-c::fun-info-templates (sb-int:info :function :info 'sb-c:%continue-unwind))
+            `(let ((,destination ,entry))
+               ,policy ,@observation
+               (sb-c:%continue-unwind))
+            (let ((start (gensym "START")) (count (gensym "COUNT")))
+              `(multiple-value-bind (,destination ,start ,count) ,entry
+                 ,policy ,@observation
+                 (sb-c:%unwind ,destination ,start ,count)))))))
+
+#+(and sbcl sb-thread (not (and win32 x86)))
+(defun destination-clocks (destination)
+  "Return the suffix of active clocks whose protected code contains DESTINATION.
+Read SBCL's unwind chain only while the runtime is performing this transfer.
+Its links are stack addresses, so only Lisp clock objects escape this function."
+  (flet ((block-slot (block slot)
+           (sb-sys:sap-ref-sap block (* slot sb-vm:n-word-bytes))))
+    (loop for block = (block-slot (sb-int:descriptor-sap destination)
+                                  sb-vm:unwind-block-uwp-slot)
+            then (block-slot block sb-vm:unwind-block-uwp-slot)
+          until (zerop (sb-sys:sap-int block))
+          thereis (member block *timer-scopes* :test #'sb-sys:sap=
+                          :key #'deadline-clock-boundary))))
+
 #+(and sbcl sb-thread)
-(defun finish-timed-cleanup (function frame pending body-returned-p)
+(defun finish-timed-cleanup (function frame pending body-returned-p surviving-clocks)
   (let* ((owner (or pending (timed-phase-owner frame)))
          (now (get-internal-real-time))
          (grace (+ now (min (run-limits-cleanup-ticks owner)
@@ -303,6 +348,8 @@
          (already-due (and deadline (<= deadline now)))
          (expires-in-cleanup (and deadline (not already-due) (<= deadline grace)))
          (limit (if expires-in-cleanup run-limit :cleanup))
+         ;; Choose before masking the enclosing timers for the hook.
+         (surviving-clock (earliest-active-clock surviving-clocks))
          (tag (list nil))
          (*paused-timers* *timer-scopes*)
          (status (catch tag
@@ -320,24 +367,28 @@
              ((and underlying-expiry (eq clock enclosing-clock)) clock)
              ((and enclosing-clock
                    (<= (deadline-clock-deadline enclosing-clock) finished))
-              enclosing-clock))))
+              enclosing-clock)))
+         (delivery-clock
+           (if (or body-returned-p pending)
+               expired-enclosing-clock
+               (when (and surviving-clock
+                          (<= (deadline-clock-deadline surviving-clock) finished))
+                 surviving-clock))))
     (when frame (record-phase-cleanup frame cleanup))
     (when pending (record-timeout-cleanup pending cleanup))
-    ;; An external transfer already unwinding continues after bounded cleanup.
-    (when (or body-returned-p pending)
-      (cond
-        (expired-enclosing-clock
-         (let ((phase (deadline-clock-phase expired-enclosing-clock)))
-           (when phase (record-phase-cleanup phase cleanup)))
-         (funcall (deadline-clock-expire expired-enclosing-clock)))
-        ((and (not pending) (or already-due candidate-expired-p (eq status :timeout)))
-         (abort-run-for-timeout owner (timed-phase-trial frame)
-                                (if (eq :shrinking (timed-phase-name frame))
-                                    :shrinking :fixture-cleanup)
-                                (cond (already-due run-limit)
-                                      (candidate-expired-p :trial)
-                                      (t limit))
-                                cleanup))))))
+    (cond
+      (delivery-clock
+       (let ((phase (deadline-clock-phase delivery-clock)))
+         (when phase (record-phase-cleanup phase cleanup)))
+       (funcall (deadline-clock-expire delivery-clock)))
+      ((and body-returned-p (not pending) (or already-due candidate-expired-p (eq status :timeout)))
+       (abort-run-for-timeout owner (timed-phase-trial frame)
+                              (if (eq :shrinking (timed-phase-name frame))
+                                  :shrinking :fixture-cleanup)
+                              (cond (already-due run-limit)
+                                    (candidate-expired-p :trial)
+                                    (t limit))
+                              cleanup)))))
 
 (defun call-with-timed-fixture-cleanup (function cleanup &optional candidate-phase)
   "Run FUNCTION and CLEANUP with active deadlines and an optional CANDIDATE-PHASE."
@@ -352,9 +403,15 @@
                            *timed-phase*)))
               (*timed-phase* (or candidate-phase *timed-phase*))
               (body-returned-p nil)
+              (surviving-clocks nil)
               (prior-timeouts (remove-if-not #'run-limits-timeout *active-run-limits*)))
           (unwind-protect
                (multiple-value-prog1
+                   #-(and win32 x86)
+                   (observing-unwind-destination
+                       (target (sb-sys:with-local-interrupts (funcall function)))
+                     (setf surviving-clocks (destination-clocks target)))
+                   #+(and win32 x86)
                    (sb-sys:with-local-interrupts (funcall function))
                  ;; Mark completion with interrupts disabled.
                  (setf body-returned-p t))
@@ -367,6 +424,7 @@
                   (progn
                     (mark-run-phase :fixture-cleanup)
                     (sb-sys:allow-with-interrupts
-                      (finish-timed-cleanup cleanup frame pending body-returned-p)))
+                      (finish-timed-cleanup cleanup frame pending body-returned-p
+                                            surviving-clocks)))
                   (sb-sys:with-local-interrupts (funcall cleanup)))))))))
   (unwind-protect (funcall function) (funcall cleanup)))

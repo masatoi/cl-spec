@@ -1232,9 +1232,16 @@ regains control. An application cleanup that performs its own non-local exit
 can replace the timeout transfer and let application execution continue. If
 control reaches the runner, the recorded timeout remains the result.
 
-Foreign calls and code that defers asynchronous interrupts can postpone
-delivery. An application transfer that crosses an inner timed cleanup and is
-caught within the enclosing run can leave its expired timer undelivered.
+When a non-local exit crosses a timed fixture cleanup, its destination matters.
+If a property catches the exit within its run or trial, a deadline that expired
+during the hook stops the property before work after the catch can continue.
+The same rule applies to a catch inside an enclosing timed cleanup hook.
+If the exit leaves the clock's scope, the caller receives the original transfer
+and the fixture wrapper can finish its rollback. On 32-bit x86 Windows, SBCL
+does not expose the destination to cleanup code, so a locally caught exit can
+still lose the enclosing timeout.
+
+Foreign calls and code that defers asynchronous interrupts can postpone delivery.
 Fixture hooks and wrapper unwind code still own application resource release.
 Use process supervision when a caller needs a hard bound on the entire image.
 
