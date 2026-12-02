@@ -19,6 +19,37 @@
       (ok (= 2 (getf data :schema-version)))
       (ok (eq :fixture-recipe (getf data :input-kind))))))
 
+(deftest generation-exhaustion-preserves-a-completed-trial
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (property-calls 0) (setups 0) (cleanups 0))
+    (cl-spec:defproperty one-budgeted-draw
+        ((value (and (member 1) (satisfies oddp))))
+      (:trials (:normal 2))
+      (incf property-calls)
+      (= 1 value))
+    (cl-spec:defspec-function identity
+      (:args (value integer)) (:returns integer)
+      (:fixture (:isolation :fresh) (:version 1)
+                (:recipe (recipe (and (member 1) (satisfies oddp))))
+                (:setup (context) (incf setups) (list recipe))
+                (:cleanup (context) (incf cleanups))))
+    (let* ((options '(:generation-budget 1))
+           (ordinary (cl-spec:run-property 'one-budgeted-draw :seed 4 :options options))
+           (fixture (cl-spec:check-function 'identity :trials 2 :seed 4 :options options)))
+      (dolist (result (list ordinary fixture))
+        (let* ((data (cl-spec:result-data result))
+               (dimensions (getf (getf data :evidence) :dimensions))
+               (checked (find :checked-trials dimensions
+                              :key (lambda (dimension) (getf dimension :kind)))))
+          (ok (eq :error (getf data :status)))
+          (ok (eq :generation-budget-exhausted (getf data :failure-reason)))
+          (ok (eq :generation (getf data :failure-phase)))
+          (ok (eql 1 (getf data :trials)))
+          (ok (eql 1 (getf (getf checked :counts) :passed)))
+          (ok (eql 1 (getf (getf data :generation-report) :generated-values)))
+          (ok (null (getf data :run-error)))))
+      (ok (= 1 property-calls setups cleanups)))))
+
 (deftest fixture-state-failure-shrinks-from-fresh-recipe
   (with-contract
     (let* ((*mode* :missing-update)

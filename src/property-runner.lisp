@@ -494,6 +494,21 @@ or :RUN-OPTIONS-MISMATCH."
         :profile (or profile :normal) :options (snapshot-value options)
         :elapsed (/ (float (- (get-internal-real-time) start)) internal-time-units-per-second)))
 
+(defstruct (prepared-property-run (:copier nil))
+  "Resolved inputs and captured declaration evidence for one generated run."
+  (registry nil :read-only t)
+  (property nil :read-only t)
+  (name nil :read-only t)
+  (backend nil :read-only t)
+  (coverage-options nil :read-only t)
+  (coverage-context nil :read-only t)
+  (trials nil :read-only t)
+  (metadata nil :read-only t)
+  (declared-cases nil :read-only t)
+  (captured-options nil :read-only t)
+  (provenance nil :read-only t)
+  (counterexample-layout nil :read-only t))
+
 (defun prepare-property-execution (resolved name registry profile seed-result options function-p)
   "Prepare the declaration and save the information needed by generated execution."
   (let* ((property (prepare-property-run resolved))
@@ -520,14 +535,16 @@ or :RUN-OPTIONS-MISMATCH."
                      (not (eq profile (property-result-profile seed-result)))))
         (error 'unsupported-stateful-operation :operation :replay
                :function name :reason :run-options-mismatch))
-      (list registry property name backend coverage-options *coverage-context* trials
-            (definition-metadata property :registry registry
-                                 :capabilities '(:generation :unknown :shrinking :unknown))
-            (snapshot-value (evidence-declared-cases property))
-            (snapshot-value options)
-            (capture-run-provenance backend options)
-            (when (getf options :timeout)
-              (property-counterexample-layout property))))))
+      (make-prepared-property-run
+       :registry registry :property property :name name :backend backend
+       :coverage-options coverage-options :coverage-context *coverage-context* :trials trials
+       :metadata (definition-metadata property :registry registry
+                                      :capabilities '(:generation :unknown :shrinking :unknown))
+       :declared-cases (snapshot-value (evidence-declared-cases property))
+       :captured-options (snapshot-value options)
+       :provenance (capture-run-provenance backend options)
+       :counterexample-layout (when (getf options :timeout)
+                                (property-counterexample-layout property))))))
 
 (defun project-saved-counterexample (layout arguments)
   "Bind already observed arguments using a saved built-in layout."
@@ -594,22 +611,27 @@ or :RUN-OPTIONS-MISMATCH."
                   (if result-constructor
                       (funcall result-constructor initargs :timeout nil)
                       (apply #'make-instance 'property-result initargs))))))))
-    (destructuring-bind (registry property name backend coverage-options
-                         *coverage-context* trials metadata declared-cases
-                         captured-options provenance counterexample-layout)
-        prepared
+    (let ((property (prepared-property-run-property prepared))
+          (trials (prepared-property-run-trials prepared))
+          (metadata (prepared-property-run-metadata prepared))
+          (*coverage-context* (prepared-property-run-coverage-context prepared)))
       (let* ((*coverage-trial* nil)
              (outcome (let ((*random-state* (seed->random-state effective-seed)))
-                        (let ((backend-options (list* :trials trials :registry registry options)))
+                        (let ((backend-options (list* :trials trials
+                                                      :registry
+                                                      (prepared-property-run-registry prepared)
+                                                      options)))
                           (call-with-run-limit-handoff
                            backend-options
                            (lambda ()
-                             (run-generated-test backend property :options backend-options))))))
+                             (run-generated-test (prepared-property-run-backend prepared)
+                                                 property :options backend-options))))))
              (preparation-timeout-p (eq :preparation (getf (getf outcome :timeout) :phase)))
              (coverage-validation
                (unless preparation-timeout-p (validate-coverage-run *coverage-context* outcome)))
-             (projections (project-run-counterexamples property outcome counterexample-layout
-                                                       (getf options :timeout)))
+             (projections (project-run-counterexamples
+                           property outcome (prepared-property-run-counterexample-layout prepared)
+                           (getf options :timeout)))
              (timeout (getf projections :timeout))
              (elapsed (/ (float (- (get-internal-real-time) start))
                          internal-time-units-per-second))
@@ -638,14 +660,16 @@ or :RUN-OPTIONS-MISMATCH."
                                '(:availability :not-collected :reason :preparation-timeout)
                                (coverage-report-data
                                 *coverage-context*
-                                (if coverage-options :unsupported-backend :disabled)))
+                                (if (prepared-property-run-coverage-options prepared)
+                                    :unsupported-backend :disabled)))
                  :trial-report (getf outcome :trial-report :not-collected)
-                 :declared-cases declared-cases
+                 :declared-cases (prepared-property-run-declared-cases prepared)
                  :run-error (getf outcome :run-error)
                  :timeout timeout
                  :schema-metadata metadata :budget trials
-                 :options captured-options :provenance provenance
-                 :property name
+                 :options (prepared-property-run-captured-options prepared)
+                 :provenance (prepared-property-run-provenance prepared)
+                 :property (prepared-property-run-name prepared)
                  :trials (getf outcome :trials)
                  :seed effective-seed
                  :profile effective-profile

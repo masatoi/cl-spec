@@ -203,6 +203,34 @@ it can validate and observe the complete candidate."
   (declare (ignore test))
   (cached-value generator))
 
+(defun shrink-declared-fields (generator fields children validators test
+                               &key field-present-p remove-field replace-field)
+  "Shrink declared fields using the representation's candidate builders.
+REMOVE-FIELD returns a candidate and whether it removed a field, since NIL
+can be a valid candidate. Keep a candidate only when TEST returns NIL,
+meaning the property still fails."
+  (flet ((reject-candidate-p (candidate)
+           (if (funcall test candidate)
+               t
+               (progn
+                 (setf (cached-value generator) candidate)
+                 nil))))
+    (loop for field in fields
+          for child in children
+          for validator in validators
+          for key = (field-key field)
+          do (unless (field-required-p field)
+               (multiple-value-bind (candidate removed-p) (funcall remove-field key)
+                 (when removed-p (reject-candidate-p candidate))))
+             (when (and (typep child 'generator) (funcall field-present-p key))
+               ;; Some check-it shrinkers return an untested transformed value.
+               (shrink child
+                       (lambda (value)
+                         (with-native-candidate
+                           (or (not (funcall validator value))
+                               (reject-candidate-p (funcall replace-field key value)))))))))
+  (cached-value generator))
+
 (defclass plist-value-generator (generator)
   ((path :initarg :path :reader plist-generator-path)
    (fields :initarg :fields :reader plist-generator-fields)
@@ -229,33 +257,20 @@ it can validate and observe the complete candidate."
     (setf (cached-value generator) value)))
 
 (defmethod shrink ((generator plist-value-generator) test)
-  "Remove optional fields and retain only tested, valid reductions of field values."
-  (loop for field in (plist-generator-fields generator)
-        for child in (plist-generator-children generator)
-        for validator in (plist-generator-validators generator)
-        for key = (field-key field)
-        do (unless (field-required-p field)
-             (let ((candidate (copy-list (cached-value generator))))
-               (when (and (remf candidate key) (not (funcall test candidate)))
-                 (setf (cached-value generator) candidate))))
-           (when (and (typep child 'generator)
+  (shrink-declared-fields
+   generator (plist-generator-fields generator) (plist-generator-children generator)
+   (plist-generator-validators generator) test
+   :field-present-p (lambda (key)
                       (loop for tail on (cached-value generator) by #'cddr
                             thereis (eq key (car tail))))
-             ;; Some check-it shrinkers return an untested transformed value.
-             ;; Only a value observed by the callback can replace this field.
-             (shrink child
-                     (lambda (value)
-                       (with-native-candidate
-                         (if (not (funcall validator value))
-                             t
-                             (let ((candidate (copy-list (cached-value generator))))
-                               (setf (getf candidate key) value)
-                               (if (funcall test candidate)
-                                   t
-                                   (progn
-                                     (setf (cached-value generator) candidate)
-                                     nil)))))))))
-  (cached-value generator))
+   :remove-field (lambda (key)
+                   (let* ((candidate (copy-list (cached-value generator)))
+                          (removed-p (remf candidate key)))
+                     (values candidate removed-p)))
+   :replace-field (lambda (key value)
+                    (let ((candidate (copy-list (cached-value generator))))
+                      (setf (getf candidate key) value)
+                      candidate))))
 
 (defmethod spec-generator ((spec plist-spec) context)
   (let ((fields (field-spec-fields spec)))
@@ -333,46 +348,23 @@ shrinking looks each declared key up rather than walking the decoded list."
                  collect (cons (field-key field) (generate child))))))
 
 (defmethod shrink ((generator keyed-value-generator) test)
-  "Remove optional fields and retain only tested, valid reductions of field values.
-
-The shape mirrors PLIST-VALUE-GENERATOR's shrinker: TEST returns NIL while a
-candidate still fails the property, so a candidate is kept exactly when it is
-valid and still failing."
   (let ((test-name (key-test-name (keyed-generator-key-test generator))))
-    (loop for field in (keyed-generator-fields generator)
-          for child in (keyed-generator-children generator)
-          for validator in (keyed-generator-validators generator)
-          for key = (field-key field)
-          do (unless (field-required-p field)
-               (let ((associations (decode-associations generator (cached-value generator))))
-                 (when (assoc key associations :test test-name)
-                   (let ((candidate (encode-associations
-                                     generator
-                                     (remove key associations :key #'car :test test-name))))
-                     (when (not (funcall test candidate))
-                       (setf (cached-value generator) candidate))))))
-             (let ((associations (decode-associations generator (cached-value generator))))
-               (when (and (typep child 'generator)
-                          (assoc key associations :test test-name))
-                 ;; Some check-it shrinkers return an untested transformed value.
-                 ;; Only a value observed by the callback can replace this field.
-                 (shrink child
-                         (lambda (value)
-                           (with-native-candidate
-                             (if (not (funcall validator value))
-                                 t
-                                 (let* ((associations (decode-associations
-                                                       generator (cached-value generator)))
-                                        (candidate (encode-associations
-                                                    generator
-                                                    (acons key value
-                                                           (remove key associations
-                                                                   :key #'car :test test-name)))))
-                                   (if (funcall test candidate)
-                                       t
-                                       (progn (setf (cached-value generator) candidate)
-                                              nil)))))))))))
-    (cached-value generator))
+    (flet ((associations () (decode-associations generator (cached-value generator))))
+      (shrink-declared-fields
+       generator (keyed-generator-fields generator) (keyed-generator-children generator)
+       (keyed-generator-validators generator) test
+       :field-present-p (lambda (key) (assoc key (associations) :test test-name))
+       :remove-field (lambda (key)
+                       (let ((entries (associations)))
+                         (when (assoc key entries :test test-name)
+                           (values (encode-associations
+                                    generator (remove key entries :key #'car :test test-name))
+                                   t))))
+       :replace-field (lambda (key value)
+                        (encode-associations
+                         generator
+                         (acons key value (remove key (associations)
+                                                  :key #'car :test test-name))))))))
 
 (defun make-keyed-value-generator (class spec context)
   "Build an instance of CLASS for the keyed field SPEC."
