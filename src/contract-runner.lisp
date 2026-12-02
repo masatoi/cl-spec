@@ -20,7 +20,8 @@
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
   (:import-from #:cl-spec/src/utils/printing #:condition-report-text #:reportable-condition)
   (:import-from #:cl-spec/src/utils/random #:make-seed)
-  (:export #:check-contracts #:judge-contract-result))
+  (:export #:check-contracts #:judge-contract-result #:suite-evidence-policy
+           #:*default-contract-policy*))
 
 (in-package #:cl-spec/src/contract-runner)
 

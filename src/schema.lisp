@@ -48,7 +48,7 @@
            #:resolve-definition #:definition-shrink-enabled-p
            #:definition-constraints #:definition-description-complete-p
            #:definition-instrumentation-capability #:definition-shrink-enabled-p
-           #:definition-state-constraints))
+           #:definition-state-constraints #:digest-exclusions))
 
 (in-package #:cl-spec/src/schema)
 
@@ -106,6 +106,18 @@ Every call returns a fresh copy, so a caller may change what it is given."
            :availability-states (:collected :not-collected :not-applicable)
            :requirement-kinds (:min-checked-trials :all-declared-cases
                                :requested-trials-completed))
+         :requirement-protocol
+         '(:schema-version 1
+           :record-kinds (:law :law-set :requirement-declaration :requirements
+                          :requirement-evidence)
+           :scope-keys (:parameters :condition :domain :observation :execution-model)
+           :binding-states (:unmapped :missing :target-mismatch :not-applicable :bound)
+           :obligation-states (:unknown-law :missing-specification :target-mismatch
+                               :not-applicable :unverified :violation :execution-error
+                               :insufficient-evidence :stale-evidence :evidence-unknown :satisfied)
+           :freshness-states (:declarations-match :stale :unknown)
+           :registry-observations (:stable :changed :unavailable)
+           :verdicts (:not-required :empty :not-applicable :unsatisfied :satisfied))
          :fixture-protocol
          '(:result-schema-version 2 :artifact-version 2
            :record-kinds (:result :fixture-check) :input-kind :fixture-recipe
