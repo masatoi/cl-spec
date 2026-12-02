@@ -39,6 +39,29 @@
     (ok (let ((counter 0))
           (not (deterministic-p (lambda () (incf counter)) nil))))))
 
+(deftest determinism-observes-each-result-before-the-next-call
+  (testing "default EQUAL comparisons capture the contents of reused lists"
+    (let ((cell (list 0)))
+      (ok (not (deterministic-p (lambda () (incf (car cell)) cell) nil)))
+      (ok (= 2 (car cell)))))
+  (testing "explicit EQUAL also captures mutable strings"
+    (let ((buffer (copy-seq "a")))
+      (ok (not (deterministic-p
+                (lambda ()
+                  (setf (char buffer 0) (if (char= (char buffer 0) #\a) #\b #\a))
+                  buffer)
+                nil :test 'equal)))))
+  (testing "EQUAL still compares ordinary vectors by identity, even within a list"
+    (let ((vector (vector 0)))
+      (ok (deterministic-p (lambda () (list vector)) nil))))
+  (testing "a custom comparator and observer can check reused vector contents"
+    (let ((buffer (vector 0)))
+      (ok (not (deterministic-p (lambda () (incf (aref buffer 0)) buffer)
+                               nil :test #'equalp :observe #'copy-seq)))))
+  (testing "an identity comparison still sees the original values"
+    (let ((cell (list 0)))
+      (ok (deterministic-p (lambda () (incf (car cell)) cell) nil :test #'eq)))))
+
 (deftest payment-laws-run-as-standard-properties
   (let* ((*registry* (make-hash-table-registry))
          (registry (register-example! (make-hash-table-registry)))

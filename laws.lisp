@@ -2,6 +2,7 @@
 
 (defpackage #:cl-spec/laws
   (:use #:cl)
+  (:import-from #:cl-spec/src/utils/value-snapshot #:snapshot-value)
   (:export #:idempotent-p #:associative-p #:commutative-p
            #:left-identity-p #:right-identity-p #:monotonic-p
            #:round-trip-p #:equivalence-p #:deterministic-p
@@ -59,9 +60,23 @@ Exchange ENCODE and DECODE to check the other direction on its own domain."
               (or (not yz) (eq xy xz))
               (or (not xz) (eq xy yz))))))
 
-(defun deterministic-p (function arguments &key (test #'equal))
-  "Compare the primary values of two calls to FUNCTION with the same ARGUMENTS."
-  (funcall test (apply function arguments) (apply function arguments)))
+(defun snapshot-equal-value (value)
+  ;; EQUAL compares other arrays by identity, including when nested in a cons.
+  (snapshot-value value :copy-array-p (lambda (array)
+                                      (or (stringp array) (bit-vector-p array)))))
+
+(defun deterministic-p (function arguments
+                        &key (test 'equal)
+                          (observe (if (or (eq test 'equal) (eq test (symbol-function 'equal)))
+                                       #'snapshot-equal-value
+                                       #'identity)))
+  "Compare observations of two calls to FUNCTION with the same ARGUMENTS.
+OBSERVE receives each primary result immediately after its call. EQUAL comparisons
+default to snapshots of conses, strings and bit vectors. Other tests default to raw
+results. Supply an independent observation for mutable content beyond those snapshots,
+or use IDENTITY when the comparison should see the original objects."
+  (let ((first-observation (funcall observe (apply function arguments))))
+    (funcall test first-observation (funcall observe (apply function arguments)))))
 
 (defun effect-idempotent-p (attempt observe first-effect-p repeat-result-p
                             &key (test #'equal))

@@ -6,15 +6,16 @@
 
 (in-package #:cl-spec/src/utils/value-snapshot)
 
-(defun snapshot-value (value)
-  "Copy conses and arrays iteratively, preserving cycles and sharing within VALUE.
-Other objects retain identity; arbitrary application state is not checkpointed."
+(defun snapshot-value (value &key (copy-array-p #'identity))
+  "Copy conses and selected arrays iteratively, preserving cycles and sharing within VALUE.
+COPY-ARRAY-P receives each array and selects which arrays to copy. Other objects retain
+identity."
   (let ((copies (make-hash-table :test #'eq))
         (pending nil))
     (labels ((allocate (item)
                (cond
                  ((gethash item copies))
-                 ((or (consp item) (arrayp item))
+                 ((or (consp item) (and (arrayp item) (funcall copy-array-p item)))
                   (let ((copy
                           (if (consp item)
                               (cons nil nil)

@@ -42,6 +42,14 @@ property checks an explicit reject, apply and repeat sequence. These scopes
 describe a bounded in-memory example. Concurrent retries and crash recovery
 would be separate obligations with different execution models and evidence.
 
+`cl-spec/laws:deterministic-p` observes each return value before the next
+invocation. Its default `equal` comparison snapshots conses, strings and bit
+vectors. To compare the contents of a reused numeric vector, pass
+`:observe #'copy-seq` and `:test #'equalp`. For a CLOS object or a circular
+structure, an observer can project the relevant fields into detached values
+that the comparator can handle. Use `:test #'eq` to compare the original
+objects by identity.
+
 ## Declare a law and bind an obligation
 
 ```lisp
@@ -153,8 +161,10 @@ expires that target's saved obligations. An obligation removed or renamed by
 a scope change appears in `:unused-evidence`. With missing digest information
 or a Registry write observed during resolution or execution, matching
 declaration evidence remains `:unknown`. The default Registry uses a write
-counter to detect a replacement even when a callback restores the original
-declaration. During a check, keep the Registry and executable bodies stable.
+counter to detect replacements through registration APIs and calls to
+`clear-registry`, even when a callback restores the original declaration.
+Direct slot edits can bypass the counter. During a check, keep the Registry
+and executable bodies stable.
 
 `:runtime-freshness :unknown` states the boundary of every judgement. Inspect
 `:untracked`, `:declared-helpers`, digest omissions, and the existing
