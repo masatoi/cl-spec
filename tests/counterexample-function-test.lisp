@@ -108,6 +108,33 @@
         (ok (eq :different (getf record :clause-match)))
         (ok (= 2 *calls*))))))
 
+(deftest fixture-recheck-retains-contract-and-cleanup-errors
+  (let ((*registry* (make-hash-table-registry))
+        (*behavior* '(:bad)) (*admit* t) (*calls* 0))
+    (cl-spec:defspec-function clause-target
+      (:args) (:returns integer) (:post (error "Postcondition signalled."))
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (recipe integer))
+                (:setup (context) nil)
+                (:cleanup (context) (unless *admit* (error "Cleanup signalled.")))))
+    (let ((artifact (make-counterexample-artifact (cl-spec:check-fixture 'clause-target 1))))
+      (setf *behavior* '(1))
+      (let* ((record (recheck-counterexample artifact :state-policy :fixture))
+             (observation (getf record :observation)))
+        (ok (eq :contract-error (getf record :status)))
+        (ok (null (getf record :detail)))
+        (ok (eq :unknown (getf record :clause-match)))
+        (ok (eq :contract-error (getf observation :reason)))
+        (ok (eq :completed (getf (getf observation :lifecycle) :cleanup))))
+      (setf *admit* nil)
+      (let* ((record (recheck-counterexample artifact :state-policy :fixture))
+             (observation (getf record :observation)))
+        (ok (eq :fixture-error (getf record :status)))
+        (ok (eq :fixture-cleanup-error (getf record :detail)))
+        (ok (eq :unknown (getf record :clause-match)))
+        (ok (eq :contract-error (getf (getf observation :observation) :reason)))
+        (ok (eq :error (getf (getf observation :lifecycle) :cleanup))))
+      (ok (= 3 *calls*)))))
+
 (deftest fixture-recheck-distinguishes-the-number-of-return-errors
   (let ((*registry* (make-hash-table-registry)) (*behavior* '((:a :b))) (*calls* 0))
     (cl-spec:defspec-function clause-target
