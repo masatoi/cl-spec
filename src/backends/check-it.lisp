@@ -465,6 +465,22 @@ filter under an argument reports (:ARGS NAME ...) as where its budget ran out."
                                     :argument argument)))))))
       (compile-generator backend schema :context context))))
 
+(defun draw-check-it-trial-input (trial progress capabilities draw)
+  "Draw and count an input, returning a run outcome on generation budget exhaustion.
+Only exhaustion owned by the active generation request ends this run."
+  (handler-case
+      (progn
+        (funcall draw)
+        (record-generated-value)
+        nil)
+    (generation-budget-exhausted (condition)
+      (unless (owned-generation-exhaustion-p condition :generation)
+        (error condition))
+      (list :status :error :trials (1- trial)
+            :rejected (check-it-progress-rejected progress) :capabilities capabilities
+            :failure-reason :generation-budget-exhausted
+            :failure-phase :generation :condition condition))))
+
 (defun record-checked-trial (property trial observation)
   "Commit the ordinary verdict to both the trial report and the run progress."
   (note-trial-outcome property observation)
@@ -613,21 +629,15 @@ target never produced is not a reduction of it."
       (loop for trial from 1 to trials
             do (let ((original
                        (with-trial-clock (trial)
-                         (handler-case
-                             (progn
-                               (let ((*coverage-target* (next-coverage-target coverage-targets)))
-                                 (when coverage-targets (pop coverage-targets))
-                                 (with-run-phase (:generation) (generate generator)))
-                               (record-generated-value))
-                           (generation-budget-exhausted (condition)
-                             (if (owned-generation-exhaustion-p condition :generation)
-                                 (return-from run-check-it-test
-                                   (list :status :error :trials (1- trial)
-                                         :rejected (check-it-progress-rejected progress)
-                                         :capabilities capabilities
-                                         :failure-reason :generation-budget-exhausted
-                                         :failure-phase :generation :condition condition))
-                                 (error condition))))
+                         (let ((exhaustion
+                                 (draw-check-it-trial-input
+                                  trial progress capabilities
+                                  (lambda ()
+                                    (let ((*coverage-target*
+                                            (next-coverage-target coverage-targets)))
+                                      (when coverage-targets (pop coverage-targets))
+                                      (with-run-phase (:generation) (generate generator)))))))
+                           (when exhaustion (return-from run-check-it-test exhaustion)))
                          (observe-coverage-trial
                           property (cached-value generator) :context context :generated t
                           :domain-valid validated-draw-p :validator validate-draw))))
@@ -937,18 +947,11 @@ Lists can shrink in length even when their element generator cannot shrink."
         (loop for trial from 1 to budget
               do (let ((original
                          (with-trial-clock (trial)
-                           (handler-case
-                               (progn (with-run-phase (:generation) (generate generator))
-                                      (record-generated-value))
-                             (generation-budget-exhausted (condition)
-                               (if (owned-generation-exhaustion-p condition :generation)
-                                   (return-from run-check-it-test
-                                     (list :status :error :trials (1- trial)
-                                           :rejected (check-it-progress-rejected progress)
-                                           :capabilities capabilities
-                                           :failure-reason :generation-budget-exhausted
-                                           :failure-phase :generation :condition condition))
-                                   (error condition))))
+                           (let ((exhaustion
+                                   (draw-check-it-trial-input
+                                    trial progress capabilities
+                                    (lambda () (with-run-phase (:generation) (generate generator))))))
+                             (when exhaustion (return-from run-check-it-test exhaustion)))
                            (observe-coverage-trial property (cached-value generator)
                                                    :context context))))
                    (record-checked-trial property trial original)

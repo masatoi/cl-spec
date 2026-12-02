@@ -3,6 +3,7 @@
 (defpackage #:cl-spec/tests/backends/keyed-generator-test
   (:use #:cl)
   (:import-from #:rove #:deftest #:ok)
+  (:import-from #:check-it #:cached-value #:shrink)
   (:import-from #:cl-spec/src/normalize #:normalize-spec-form)
   (:import-from #:cl-spec/src/validator #:validp)
   (:import-from #:cl-spec/src/registry #:*registry* #:make-hash-table-registry)
@@ -101,3 +102,13 @@
       (ok (null (gethash :nothing value)))
       (ok (not (nth-value 1 (gethash :label value))))
       (ok (eq 'equal (hash-table-test value))))))
+
+(deftest removing-the-last-optional-field-offers-an-empty-candidate
+  (dolist (example '(((plist (:optional (:only null))) (:only nil))
+                     ((alist (:optional (:only null))) ((:only)))))
+    (destructuring-bind (form value) example
+      (let ((generator (compile-spec-generator (normalize-spec-form form) nil))
+            (candidates nil))
+        (setf (cached-value generator) value)
+        (ok (null (shrink generator (lambda (candidate) (push candidate candidates) nil))))
+        (ok (equal '(nil) candidates))))))
