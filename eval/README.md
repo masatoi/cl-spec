@@ -138,3 +138,18 @@ invoked for this work, and `comparison_status` stays `not-run` until the same
 task, fault, model, settings and budget have actually been run under both
 conditions. Do not record an unmeasured value as `0`, and do not generalise a
 pilot into a general claim about development efficiency or quality.
+
+## Payment law requirement mutants
+
+Load the optional subsystem and run the evaluator in an isolated registry.
+
+```lisp
+(asdf:load-system "cl-spec/eval/law-requirements-mutations")
+(let ((rows
+        (cl-spec/eval/law-requirements-mutations:run-law-requirement-mutations)))
+  (assert (every (lambda (row) (getf row :detected)) rows))
+  rows)
+```
+
+The eight rows identify the declared detector and observed status. See the
+[comparison and results](../docs/cl-spec-law-evaluation.ja.md).

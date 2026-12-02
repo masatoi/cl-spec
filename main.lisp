@@ -9,6 +9,13 @@
   (:export #:check-function-with-examples)
   (:import-from #:cl-spec/src/contract-runner #:check-contracts #:judge-contract-result)
   (:export #:check-contracts #:judge-contract-result)
+  (:import-from #:cl-spec/src/law-requirements
+                #:register-law #:register-law-set #:register-requirements
+                #:requirements-data #:list-requirement-targets)
+  (:export #:register-law #:register-law-set #:register-requirements
+           #:requirements-data #:list-requirement-targets)
+  (:import-from #:cl-spec/src/requirement-check #:assess-requirements #:check-requirements)
+  (:export #:assess-requirements #:check-requirements)
   (:import-from #:cl-spec/src/coverage
                 #:coverage-schema #:coverage-data #:invalid-coverage-options
                 #:invalid-coverage-options-reason #:unsupported-coverage-operation

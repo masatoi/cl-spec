@@ -45,6 +45,11 @@ check. Load `cl-spec/rove` and a generator backend such as `cl-spec/check-it`
 to turn a contract into a Rove test.
 [Contract runner guide](docs/guides/contract-runner.md)
 
+`register-law-set` and `register-requirements` describe which scoped laws
+an operation must check. `check-requirements` runs explicitly bound properties
+or Function Specs and reports missing specifications, finite evidence and
+declaration freshness. [Law requirements guide](docs/guides/law-requirements.md)
+
 ## Systems
 
 | System | Contents | Extra dependency |
@@ -53,9 +58,12 @@ to turn a contract into a Rove test.
 | `cl-spec` | Semantic IR, registry, validation, structured explain, introspection, DSL | none |
 | `cl-spec/check-it` | generator compilation, property execution, shrinking | `check-it` |
 | `cl-spec/instrument` | runtime function instrumentation | none |
+| `cl-spec/laws` | reusable Common Lisp law predicates | none |
 | `cl-spec/rove` | assertions using the shared contract verdict | `rove` |
 | `cl-spec/specs` | executable specifications of cl-spec's own APIs and semantic laws | none |
 | `cl-spec/tests` | test suite | `rove` |
+| `cl-spec/examples/payment-laws` | pure and stateful payment law properties | `check-it` |
+| `cl-spec/examples/payment-requirements` | composed law requirements and evidence for four operations | `check-it` |
 | `cl-spec/examples/structured-data` | executable structured-data integration example | `check-it` |
 | `cl-spec/examples/function-spec-cases` | executable named-case Function Spec example | `check-it` |
 | `cl-spec/examples/stateful-withdraw` | executable capture/state-post Function Spec example | `check-it` |
@@ -1472,6 +1480,8 @@ explain:
   [`docs/tutorial.ja.md`](docs/tutorial.ja.md)
 - [`docs/api/`](docs/api/README.md) — API reference for the public packages,
   generated from their docstrings
+- [Law requirements](docs/guides/law-requirements.md) for the public API,
+  saved evidence and the payment examples
 - [`docs/guides/structured-data-walkthrough.md`](docs/guides/structured-data-walkthrough.md)
   — runnable structured-data integration walkthrough
 - [`docs/guides/function-spec-cases-walkthrough.md`](docs/guides/function-spec-cases-walkthrough.md)

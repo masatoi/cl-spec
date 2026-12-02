@@ -41,6 +41,11 @@
            #:registry-properties-for
            #:registry-properties-with-tag
            #:registry-clear
+           #:registry-law-records
+           #:registry-revision
+           #:registry-observation
+           #:registry-store-law-record
+           #:sorted-symbols
            #:hash-table-registry
            #:make-hash-table-registry
            #:*registry*
@@ -193,6 +198,19 @@ sorted."))
 (defgeneric registry-properties-with-tag (registry tag)
   (:documentation "Return the names of properties carrying TAG, sorted."))
 
+(defgeneric registry-law-records (registry)
+  (:documentation "Return a snapshot list of the registry's read-only law records."))
+
+(defgeneric registry-store-law-record (registry kind name record)
+  (:documentation "Store a validated law record under KIND and NAME."))
+
+(defmethod registry-law-records ((registry t))
+  (refuse-registry registry 'registry-law-records))
+
+(defmethod registry-store-law-record ((registry t) kind name record)
+  (declare (ignore kind name record))
+  (refuse-registry registry 'registry-store-law-record))
+
 (defgeneric registry-clear (registry)
   (:documentation "Remove every entry from REGISTRY and return REGISTRY."))
 
@@ -279,7 +297,12 @@ and a synchronized table without it only covers single operations."
   #-sbcl (make-hash-table :test #'eq))
 
 (defclass hash-table-registry ()
-  ((specs :initform (make-registry-table)
+  ((revision :initform 0 :accessor hash-table-registry-revision
+              :documentation "Successful writes to this registry, including clears.")
+   (law-records :initform (make-hash-table :test #'equal)
+                :reader law-record-table
+                :documentation "(KIND . NAME) -> law, law set or requirement record.")
+   (specs :initform (make-registry-table)
           :reader registry-specs
           :documentation "Symbol -> spec.")
    (function-specs :initform (make-registry-table)
@@ -377,8 +400,10 @@ A NIL designator selects the current dynamic value of *REGISTRY* (§21)."
   (gethash name (registry-specs registry)))
 
 (defmethod registry-register-spec ((registry hash-table-registry) name spec)
-  (setf (gethash name (registry-specs registry)) spec)
-  spec)
+  (with-registry-lock (registry)
+    (setf (gethash name (registry-specs registry)) spec)
+    (incf (hash-table-registry-revision registry))
+    spec))
 
 (defmethod registry-list-specs ((registry hash-table-registry))
   (hash-table-keys-sorted (registry-specs registry)))
@@ -388,8 +413,10 @@ A NIL designator selects the current dynamic value of *REGISTRY* (§21)."
 
 (defmethod registry-register-function-spec ((registry hash-table-registry)
                                             name function-spec)
-  (setf (gethash name (registry-function-specs registry)) function-spec)
-  function-spec)
+  (with-registry-lock (registry)
+    (setf (gethash name (registry-function-specs registry)) function-spec)
+    (incf (hash-table-registry-revision registry))
+    function-spec))
 
 (defmethod registry-list-function-specs ((registry hash-table-registry))
   (hash-table-keys-sorted (registry-function-specs registry)))
@@ -399,15 +426,20 @@ A NIL designator selects the current dynamic value of *REGISTRY* (§21)."
 
 (defmethod registry-register-state-observer ((registry hash-table-registry) name observer)
   (validate-definition observer)
-  (setf (gethash name (registry-state-observers registry)) observer))
+  (with-registry-lock (registry)
+    (setf (gethash name (registry-state-observers registry)) observer)
+    (incf (hash-table-registry-revision registry))
+    observer))
 
 (defmethod registry-find-generator ((registry hash-table-registry) name)
   (gethash name (registry-generators registry)))
 
 (defmethod registry-register-generator ((registry hash-table-registry)
                                         name generator)
-  (setf (gethash name (registry-generators registry)) generator)
-  generator)
+  (with-registry-lock (registry)
+    (setf (gethash name (registry-generators registry)) generator)
+    (incf (hash-table-registry-revision registry))
+    generator))
 
 (defmethod registry-list-generators ((registry hash-table-registry))
   (hash-table-keys-sorted (registry-generators registry)))
@@ -453,6 +485,7 @@ Index keys that end up empty are dropped so that lookups return NIL."
       (setf (gethash name (registry-properties registry))
             (make-property-entry property targets tags))
       (index-property registry name targets tags)
+      (incf (hash-table-registry-revision registry))
       property)))
 
 (defmethod registry-list-properties ((registry hash-table-registry))
@@ -467,8 +500,37 @@ Index keys that end up empty are dropped so that lookups return NIL."
   (with-registry-lock (registry)
     (sorted-symbols (gethash tag (registry-properties-by-tag registry)))))
 
+(defgeneric registry-revision (registry)
+  (:documentation "Return a monotone write counter for REGISTRY, or NIL if unavailable."))
+
+(defmethod registry-revision ((registry t))
+  (declare (ignore registry))
+  nil)
+
+(defmethod registry-revision ((registry hash-table-registry))
+  (with-registry-lock (registry)
+    (hash-table-registry-revision registry)))
+
+(defun registry-observation (registry previous)
+  "Classify observed registry writes since the PREVIOUS revision snapshot."
+  (let ((current (registry-revision registry)))
+    (cond ((or (null previous) (null current)) :unavailable)
+          ((= previous current) :stable)
+          (t :changed))))
+
+(defmethod registry-law-records ((registry hash-table-registry))
+  (with-registry-lock (registry)
+    (loop for record being the hash-values of (law-record-table registry) collect record)))
+
+(defmethod registry-store-law-record ((registry hash-table-registry) kind name record)
+  (with-registry-lock (registry)
+    (setf (gethash (cons kind name) (law-record-table registry)) record)
+    (incf (hash-table-registry-revision registry))
+    record))
+
 (defmethod registry-clear ((registry hash-table-registry))
   (with-registry-lock (registry)
+    (clrhash (law-record-table registry))
     (clrhash (registry-specs registry))
     (clrhash (registry-function-specs registry))
     (clrhash (registry-generators registry))
@@ -476,6 +538,7 @@ Index keys that end up empty are dropped so that lookups return NIL."
     (clrhash (registry-properties registry))
     (clrhash (registry-properties-by-target registry))
     (clrhash (registry-properties-by-tag registry))
+    (incf (hash-table-registry-revision registry))
     registry))
 
 (defun find-spec (name &optional (registry *registry*))

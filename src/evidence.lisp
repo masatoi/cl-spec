@@ -4,6 +4,7 @@
   (:import-from #:cl-spec/src/conditions #:cl-spec-error #:invalid-argument)
   (:import-from #:cl-spec/src/execution #:snapshot-value)
   (:export #:evidence-declared-cases #:evidence-facts #:evidence-summary #:assess-evidence
+           #:assess-evidence-summary
            #:invalid-evidence-policy #:invalid-evidence-policy-reason
            #:evidence-subject #:single-observation-report #:validate-evidence-policy))
 (in-package #:cl-spec/src/evidence)
@@ -230,17 +231,9 @@ with INVALID-ARGUMENT."
                     observations)
             (nreverse gaps) (nreverse unknowns))))
 
-(defun assess-evidence (result policy)
-  "Assess explicit version-one POLICY against saved evidence, independently of status."
-  (let ((policy (validate-evidence-policy policy))
-         (summary (progn
-                    (unless (evidence-result-p result)
-                      (error 'invalid-argument :datum result
-                                               :expected-type '(satisfies evidence-result-p)
-                                               :operator 'assess-evidence :argument :result
-                                               :reason "no EVIDENCE-FACTS method applies to it"))
-                    (evidence-summary result)))
-         (checks nil) (gaps nil) (unknowns nil))
+(defun assess-evidence-summary (summary policy)
+  "Apply a validated POLICY to a core-produced evidence SUMMARY."
+  (let ((checks nil) (gaps nil) (unknowns nil))
     (dolist (requirement (getf policy :requirements))
       (multiple-value-bind (check new-gaps new-unknowns)
           (assess-requirement requirement (getf summary :dimensions))
@@ -258,3 +251,13 @@ with INVALID-ARGUMENT."
                      :subject (getf summary :subject) :policy policy :checks checks
                      :gaps gaps :unknowns unknowns :limitations (getf summary :limitations))
                (unless applicable (list :reason :no-applicable-requirements)))))))
+
+(defun assess-evidence (result policy)
+  "Assess explicit version-one POLICY against saved evidence, independently of status."
+  (let ((policy (validate-evidence-policy policy)))
+    (unless (evidence-result-p result)
+      (error 'invalid-argument :datum result
+                               :expected-type '(satisfies evidence-result-p)
+                               :operator 'assess-evidence :argument :result
+                               :reason "no EVIDENCE-FACTS method applies to it"))
+    (assess-evidence-summary (evidence-summary result) policy)))
