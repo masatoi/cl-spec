@@ -2,10 +2,10 @@
 
 ## v1.1.1
 
-- Use law requirements and state frames to verify cl-spec's registry writes.
-  The executable self-specifications check that property and function-spec
-  registration keeps the registry's indexes consistent and preserves unrelated
-  entries, including when a registration is rejected.
+- Use law requirements and state frames to verify property registration.
+  The executable self-specifications check that new and replacement writes
+  keep the registry's indexes consistent and preserve unrelated entries, and
+  that rejected writes preserve observed state.
   [Self-specification guide](docs/guides/self-specification-guide.md) ·
   [PR #231](https://github.com/masatoi/cl-spec/pull/231)
 - Organize executable specifications, fixtures, and tests by module. The
