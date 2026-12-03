@@ -55,7 +55,10 @@
                 #:make-registry-under-test
                 #:next-registration-scenario-kind
                 #:registration-index-shape-p
-                #:registration-scenario-arguments
+                #:call-with-registration-frame
+                #:registration-frame-allowed-keys
+                #:registration-frame-arguments
+                #:registration-frame-table
                 #:registration-scenario-state-p
                 #:registration-scenario-tags-p
                 #:registration-scenario-targets-p
@@ -802,8 +805,34 @@ requires NIL and NIL, the documented answer for an absent name."
                (getf record :mutated-p)))
       (null record)))
 
+(defun register-property-registration-requirements ()
+  "Declare the two obligations for the sequential property registration scenarios."
+  (let ((outcomes '(:law registration-scenario-outcomes
+                    :domain :registration-fixture
+                    :observation :outcome-and-property-indexes
+                    :execution-model :sequential))
+        (noninterference '(:law replacement-preserves-unrelated-indexes
+                           :domain :same-name-replacement
+                           :observation :unrelated-property-indexes
+                           :execution-model :sequential)))
+    (cl-spec:register-law 'registration-scenario-outcomes :revision 1
+      :description "Registration adds or replaces the subject, or refuses without changes.")
+    (cl-spec:register-law 'replacement-preserves-unrelated-indexes :revision 1
+      :description "A same-name write preserves unrelated property index entries.")
+    (cl-spec:register-law-set 'property-registration-laws (list outcomes noninterference))
+    (cl-spec:register-requirements 'cl-spec:registry-register-property
+      '(property-registration-laws)
+      :bindings (list (list outcomes '(:function-spec cl-spec:registry-register-property))
+                      (list noninterference
+                            '(:property registration-replacement-preserves-unrelated-indexes)))
+      :policy '(:policy-version 1
+                :requirements ((:kind :requested-trials-completed)
+                               (:kind :min-checked-trials :count 2)
+                               (:kind :all-declared-cases :min-checked 1))))))
+
 (defun register-specifications ()
   "Install executable contracts and laws in CL-SPEC:*REGISTRY*.
+A HASH-TABLE-REGISTRY also receives the property registration law requirements.
 Loading CL-SPEC/SPECS installs these once. Call this function again after
 CLEAR-REGISTRY or with a freshly bound registry. It does not instrument functions.
 Generators exercise finite subsets. The validation contracts accept resolved
@@ -1419,166 +1448,179 @@ Reference checks can signal VALIDATION-DEPTH-EXCEEDED, INVALID-SPEC-FORM or UNKN
            (null (cl-spec:list-generators result))))
 
   (defgenerator registration-scenario-kinds ()
-    ;; One scenario keyword per draw: a new, replacement or refused write.  No
-    ;; shrinker: every keyword selects its own case, and the case name is part of
-    ;; the failure identity, so no other keyword could keep the same failure.
+    ;; Preserve the exact scenario on failure. The two malformed arguments
+    ;; share a case but have distinct recipes.
     (next-registration-scenario-kind))
 
   (defspec registration-scenario-kind
       (member :new :replace :refused-targets :refused-tags)
     (:generator registration-scenario-kinds))
 
-  (defspec-function cl-spec:registry-register-property
-    "A property write adds, replaces or refuses without leaking stale index entries.
+  ;; Capture the observer in a standard registry even when the caller's
+  ;; definition registry only implements the base registry protocol.
+  (cl-spec:register-function-spec
+   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+     (cl-spec:register-hash-table-state-observer :property-registration
+                                                'registration-frame-table :version 1)
+     (defspec-function cl-spec:registry-register-property
+       "A property write adds, replaces or refuses without leaking stale index entries.
 
 The declared input domain is the whole finite scenario
 REGISTRATION-SCENARIO-ARGUMENTS builds: the argument values and, through the
 common :PRE, the registry's initial state.  The state-post names the scenario's
 fixed index symbols, so a registry with some other history is outside the
 contract rather than a counterexample.  Within that domain every expected
-after-state is derived from the input and the observed before-state, and every
-observation is a fresh list from a public reader, never a captured registry.
+after-state is derived from the input and the observed before-state. The capture
+uses fresh index listings and property identities from public readers.
 
-The fresh fixture's recipe is the scenario keyword, so each trial rebuilds its
-registry from data and a failing keyword persists as a counterexample artifact
-that RECHECK-COUNTEREXAMPLE with :STATE-POLICY :FIXTURE reconstructs once."
-    (:args (registry registry-object) (name symbol)
-           (property (instance-of cl-spec:property))
-           &key ((:targets targets) (satisfies registration-scenario-targets-p))
-                ((:tags tags) (satisfies registration-scenario-tags-p)))
-    (:fixture
-      (:isolation :fresh)
-      (:version 1)
-      (:recipe (scenario registration-scenario-kind))
-      (:setup (context)
-        (declare (ignore context))
-        (registration-scenario-arguments scenario))
-      (:cleanup (context)
-        (declare (ignore scenario))
-        (clrhash context)))
-    (:pre (registration-scenario-state-p registry name targets tags))
-    (:capture
-     (names-before (cl-spec:registry-list-properties registry))
-     (old-definition (nth-value 0 (cl-spec:registry-find-property registry name)))
-     (shared-target-before
-      (cl-spec:registry-properties-for registry (self-registration-name :shared-target)))
-     (old-target-before
-      (cl-spec:registry-properties-for registry (self-registration-name :old-target)))
-     (new-target-before
-      (cl-spec:registry-properties-for registry (self-registration-name :new-target)))
-     (shared-tag-before
-      (cl-spec:registry-properties-with-tag registry (self-registration-name :shared-tag)))
-     (old-tag-before
-      (cl-spec:registry-properties-with-tag registry (self-registration-name :old-tag)))
-     (new-tag-before
-      (cl-spec:registry-properties-with-tag registry (self-registration-name :new-tag)))
-     (sentinel-before
-      (nth-value 0 (cl-spec:registry-find-property registry (self-registration-name :sentinel)))))
-    (:cases
-     (:refused
-      "A malformed index argument is refused before the registry changes."
-      (:when (not (registration-index-shape-p targets tags)))
-      (:signals (type type-error))
-      (:state-post
-       (null (set-exclusive-or (cl-spec:registry-list-properties registry) names-before))
-       (eq old-definition
-           (nth-value 0 (cl-spec:registry-find-property registry name)))
-       (eq sentinel-before
-           (nth-value 0 (cl-spec:registry-find-property
-                         registry (self-registration-name :sentinel))))
-       (equal shared-target-before
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :shared-target)))
-       (equal old-target-before
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :old-target)))
-       (equal new-target-before
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :new-target)))
-       (equal shared-tag-before
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :shared-tag)))
-       (equal old-tag-before
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :old-tag)))
-       (equal new-tag-before
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :new-tag)))))
-     (:new-registration
-      "A fresh name joins the names and every declared reverse index."
-      (:when (and (registration-index-shape-p targets tags) (null old-definition)))
-      (:returns (instance-of cl-spec:property))
-      (:post (eq result property))
-      (:state-post
-       (= (1+ (length names-before)) (length (cl-spec:registry-list-properties registry)))
-       (member name (cl-spec:registry-list-properties registry))
-       ;; The passed definition, not only the return value, is what was stored.
-       (eq property (nth-value 0 (cl-spec:registry-find-property registry name)))
-       ;; Each index gains exactly this name on top of the observed before-set.
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :new-target))
-              (adjoin name new-target-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :new-tag))
-              (adjoin name new-tag-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :shared-target))
-              (adjoin name shared-target-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :shared-tag))
-              (adjoin name shared-tag-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :old-target))
-              old-target-before))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :old-tag))
-              old-tag-before))
-       (eq sentinel-before
-           (nth-value 0 (cl-spec:registry-find-property
-                         registry (self-registration-name :sentinel))))))
-     (:re-registration
-      "A same-name write replaces the definition and retracts only its stale keys."
-      (:when (and (registration-index-shape-p targets tags) (not (null old-definition))))
-      (:returns (instance-of cl-spec:property))
-      (:post (eq result property))
-      (:state-post
-       (= (length names-before) (length (cl-spec:registry-list-properties registry)))
-       (null (set-exclusive-or (cl-spec:registry-list-properties registry) names-before))
-       (eq property (nth-value 0 (cl-spec:registry-find-property registry name)))
-       ;; Old indexes lose exactly this name; new and shared indexes gain it.
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :old-target))
-              (remove name old-target-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :old-tag))
-              (remove name old-tag-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :new-target))
-              (adjoin name new-target-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :new-tag))
-              (adjoin name new-tag-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-for
-               registry (self-registration-name :shared-target))
-              (adjoin name shared-target-before)))
-       (null (set-exclusive-or
-              (cl-spec:registry-properties-with-tag
-               registry (self-registration-name :shared-tag))
-              (adjoin name shared-tag-before)))
-       (eq sentinel-before
-           (nth-value 0 (cl-spec:registry-find-property
-                         registry (self-registration-name :sentinel))))))))
+The fixture's recipe is the scenario keyword. Each trial rebuilds its registry
+and exposes it to the frame observer for the duration of that fixture. Accepted
+writes may change the subject definition and its declared index memberships.
+Refused writes may change no observed key. Raw CHECK-CALL checks the case and
+state-post without the recipe's observer scope. A failing keyword persists as
+a counterexample artifact that RECHECK-COUNTEREXAMPLE with :STATE-POLICY :FIXTURE
+reconstructs once."
+       (:args (registry registry-object) (name symbol)
+              (property (instance-of cl-spec:property))
+              &key ((:targets targets) (satisfies registration-scenario-targets-p))
+                   ((:tags tags) (satisfies registration-scenario-tags-p)))
+       (:fixture
+         (:isolation :around)
+         (:version 2)
+         (:recipe (scenario registration-scenario-kind))
+         (:around (trial) (call-with-registration-frame trial))
+         (:setup (context)
+           (declare (ignore context))
+           (registration-frame-arguments scenario))
+         (:cleanup (context)
+           (declare (ignore scenario))
+           (clrhash context)))
+       (:pre (registration-scenario-state-p registry name targets tags))
+       (:capture
+        (names-before (cl-spec:registry-list-properties registry))
+        (old-definition (nth-value 0 (cl-spec:registry-find-property registry name)))
+        (shared-target-before
+         (cl-spec:registry-properties-for registry (self-registration-name :shared-target)))
+        (old-target-before
+         (cl-spec:registry-properties-for registry (self-registration-name :old-target)))
+        (new-target-before
+         (cl-spec:registry-properties-for registry (self-registration-name :new-target)))
+        (shared-tag-before
+         (cl-spec:registry-properties-with-tag registry (self-registration-name :shared-tag)))
+        (old-tag-before
+         (cl-spec:registry-properties-with-tag registry (self-registration-name :old-tag)))
+        (new-tag-before
+         (cl-spec:registry-properties-with-tag registry (self-registration-name :new-tag)))
+        (sentinel-before
+         (nth-value 0 (cl-spec:registry-find-property
+                       registry (self-registration-name :sentinel)))))
+       (:modifies (:property-registration
+                   (:each (registration-frame-allowed-keys name targets tags old-definition))))
+       (:cases
+        (:refused
+         "A malformed index argument is refused before the registry changes."
+         (:when (not (registration-index-shape-p targets tags)))
+         (:signals (type type-error))
+         (:state-post
+          (null (set-exclusive-or (cl-spec:registry-list-properties registry) names-before))
+          (eq old-definition
+              (nth-value 0 (cl-spec:registry-find-property registry name)))
+          (eq sentinel-before
+              (nth-value 0 (cl-spec:registry-find-property
+                            registry (self-registration-name :sentinel))))
+          (equal shared-target-before
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :shared-target)))
+          (equal old-target-before
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :old-target)))
+          (equal new-target-before
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :new-target)))
+          (equal shared-tag-before
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :shared-tag)))
+          (equal old-tag-before
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :old-tag)))
+          (equal new-tag-before
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :new-tag)))))
+        (:new-registration
+         "A fresh name joins the names and every declared reverse index."
+         (:when (and (registration-index-shape-p targets tags) (null old-definition)))
+         (:returns (instance-of cl-spec:property))
+         (:post (eq result property))
+         (:state-post
+          (= (1+ (length names-before)) (length (cl-spec:registry-list-properties registry)))
+          (member name (cl-spec:registry-list-properties registry))
+          ;; The passed definition, not only the return value, is what was stored.
+          (eq property (nth-value 0 (cl-spec:registry-find-property registry name)))
+          ;; Each index gains exactly this name on top of the observed before-set.
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :new-target))
+                 (adjoin name new-target-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :new-tag))
+                 (adjoin name new-tag-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :shared-target))
+                 (adjoin name shared-target-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :shared-tag))
+                 (adjoin name shared-tag-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :old-target))
+                 old-target-before))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :old-tag))
+                 old-tag-before))
+          (eq sentinel-before
+              (nth-value 0 (cl-spec:registry-find-property
+                            registry (self-registration-name :sentinel))))))
+        (:re-registration
+         "A same-name write replaces the definition and retracts only its stale keys."
+         (:when (and (registration-index-shape-p targets tags) (not (null old-definition))))
+         (:returns (instance-of cl-spec:property))
+         (:post (eq result property))
+         (:state-post
+          (= (length names-before) (length (cl-spec:registry-list-properties registry)))
+          (null (set-exclusive-or (cl-spec:registry-list-properties registry) names-before))
+          (eq property (nth-value 0 (cl-spec:registry-find-property registry name)))
+          ;; Old indexes lose exactly this name; new and shared indexes gain it.
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :old-target))
+                 (remove name old-target-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :old-tag))
+                 (remove name old-tag-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :new-target))
+                 (adjoin name new-target-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :new-tag))
+                 (adjoin name new-tag-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-for
+                  registry (self-registration-name :shared-target))
+                 (adjoin name shared-target-before)))
+          (null (set-exclusive-or
+                 (cl-spec:registry-properties-with-tag
+                  registry (self-registration-name :shared-tag))
+                 (adjoin name shared-tag-before)))
+          (eq sentinel-before
+              (nth-value 0 (cl-spec:registry-find-property
+                            registry (self-registration-name :sentinel))))))))))
 
   (defspec-function cl-spec:function-spec-data
     "The function-spec projection carries the v1 envelope and the contract's clauses."
@@ -2599,6 +2641,8 @@ the shape of the other branch is admitted only if dispatch is wrong."
                         (eq :failed (getf data :status))
                         (eq :state-post (getf data :failure-phase))
                         (eq :failed (getf (getf data :observation) :status))))))))))
+  (when (typep cl-spec:*registry* 'cl-spec:hash-table-registry)
+    (register-property-registration-requirements))
   (values (contract-names) (property-names)))
 
 (register-specifications)

@@ -1128,6 +1128,87 @@ REPLACEMENT is a function of the original definition and the call's arguments."
         (ok (eq :passed
                 (getf (recheck-counterexample artifact :state-policy :fixture) :status)))))))
 
+(defclass registration-side-effect-registry (hash-table-registry) ()
+  (:documentation "An implementation that writes outside the registration frame."))
+
+(defmethod registry-register-property :around ((registry registration-side-effect-registry)
+                                                 name property &key targets tags)
+  (when (eq name (self-registration-name :subject))
+    (cond
+      ((or (eql targets 42) (equal tags "not-a-symbol"))
+       ;; Replace the subject without changing its memberships, then signal the
+       ;; expected error through the normal validation method.
+       (registry-register-property registry name property
+                                   :targets (list (self-registration-name :old-target)
+                                                  (self-registration-name :shared-target))
+                                   :tags (list (self-registration-name :old-tag)
+                                               (self-registration-name :shared-tag))))
+      ((member (self-registration-name :new-target) targets)
+       (let ((sentinel (self-registration-name :sentinel))
+             (shared-tag (self-registration-name :shared-tag)))
+         (registry-register-property registry sentinel
+                                     (cl-spec:registry-find-property registry sentinel)
+                                     :targets (list (self-registration-name :shared-target)
+                                                    shared-tag)
+                                     :tags (list shared-tag))))))
+  (call-next-method))
+
+(deftest registry-registration-detects-a-cross-index-write
+  (let ((*registry* (make-hash-table-registry))
+        (*registry-constructor* (lambda () (make-instance 'registration-side-effect-registry))))
+    (register-specifications)
+    (dolist (scenario '(:new :replace))
+      (testing (prin1-to-string scenario)
+        (let* ((data (fixture-check-data
+                      (check-fixture 'cl-spec:registry-register-property scenario)))
+               (observation (getf data :observation))
+               (frame (getf (getf observation :state) :frame)))
+          (ok (eq :failed (getf data :status)))
+          (ok (eq :state-post (getf data :failure-phase)))
+          (ok (eq :violation (getf frame :status)))
+          (ok (equal (list :target (self-registration-name :shared-tag)
+                           (self-registration-name :sentinel))
+                     (getf frame :key)))
+          (ok (equal '(:present nil) (getf frame :before)))
+          (ok (equal '(:present t :value 1) (getf frame :after))))))))
+
+(deftest a-refused-registration-may-not-replace-its-subject
+  (let ((*registry* (make-hash-table-registry))
+        (*registry-constructor* (lambda () (make-instance 'registration-side-effect-registry))))
+    (register-specifications)
+    (dolist (scenario '(:refused-targets :refused-tags))
+      (testing (prin1-to-string scenario)
+        (let* ((data (fixture-check-data
+                      (check-fixture 'cl-spec:registry-register-property scenario)))
+               (observation (getf data :observation))
+               (frame (getf (getf observation :state) :frame))
+               (before (getf frame :before))
+               (after (getf frame :after)))
+          (ok (eq :failed (getf data :status)))
+          (ok (eq :refused (getf observation :case)))
+          (ok (eq :violation (getf frame :status)))
+          (ok (equal (list :property (self-registration-name :subject)) (getf frame :key)))
+          (ok (getf before :present))
+          (ok (getf after :present))
+          (ok (not (eql (getf before :value) (getf after :value)))))))))
+
+(deftest registry-registration-requirements-are-checked
+  (let ((*registry* (make-hash-table-registry))
+        (target 'cl-spec:registry-register-property)
+        (*scripted-registration-scenarios* '(:new :replace :refused-targets :refused-tags)))
+    (register-specifications)
+    (let* ((report (cl-spec:check-requirements target :seeds '(42) :trials 4))
+           (rows (getf report :obligations)))
+      (ok (eq :satisfied (getf report :verdict)))
+      (ok (eq :passed (getf (getf report :suite) :status)))
+      (ok (equal '((:function-spec cl-spec:registry-register-property)
+                   (:property cl-spec/specs::registration-replacement-preserves-unrelated-indexes))
+                 (mapcar (lambda (row) (getf row :specification)) rows)))
+      (ok (equal '(:satisfied :satisfied) (mapcar (lambda (row) (getf row :status)) rows)))
+      (ok (eq :satisfied
+              (getf (cl-spec:assess-requirements target :evidence (getf report :evidence))
+                    :verdict))))))
+
 (deftest every-contract-is-named-in-the-coverage-section
   (let* ((path (asdf:system-relative-pathname
                 "cl-spec" "docs/cl-spec-specification-v0.2-draft.md"))
