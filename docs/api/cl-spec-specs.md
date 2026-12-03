@@ -84,6 +84,7 @@ system itself, so every instrumentation symbol is resolved here by name.
 *Function*
 
 Install executable contracts and laws in CL-SPEC:*REGISTRY*.
+A HASH-TABLE-REGISTRY also receives the property registration law requirements.
 Loading CL-SPEC/SPECS installs these once. Call this function again after
 CLEAR-REGISTRY or with a freshly bound registry. It does not instrument functions.
 Generators exercise finite subsets. The validation contracts accept resolved
