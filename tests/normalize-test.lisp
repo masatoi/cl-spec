@@ -126,10 +126,7 @@
   (testing "a non numeric base type is rejected"
     (ok (signals (normalize-spec-form '(range character 1 2)) 'invalid-spec-form)))
   (testing "(range integer *) is rejected rather than treating INTEGER as a bound"
-    ;; The natural mis-write for "any integer": with only two arguments this
-    ;; matches the (range lo hi) grammar and MINIMUM would otherwise become
-    ;; the symbol INTEGER, which used to survive normalization and only fail
-    ;; later, inside VALIDP, with an unrelated TYPE-ERROR.
+    ;; The two-argument RANGE syntax treats INTEGER as the lower bound here.
     (ok (signals (normalize-spec-form '(range integer *)) 'invalid-spec-form)))
   (testing "a non numeric, non * bound is rejected in the three argument form too"
     (ok (signals (normalize-spec-form '(range integer 1 something)) 'invalid-spec-form))))
@@ -168,9 +165,7 @@
     (let ((spec (normalize-spec-form 'integer)))
       (ok (eq spec (normalize-spec-form spec)))))
   (testing "NAME is not attached to an already normalized spec, even when supplied"
-    ;; SPEC's NAME slot has no writer and the object may be shared or already
-    ;; registered elsewhere, so NORMALIZE-SPEC-FORM cannot safely rename it in
-    ;; place; see the docstring for why this is documented rather than fixed.
+    ;; A spec object may already be shared or registered under its current name.
     (let ((spec (normalize-spec-form 'integer)))
       (ok (eq spec (normalize-spec-form spec :name 'renamed)))
       (ok (null (spec-name (normalize-spec-form spec :name 'renamed)))))))

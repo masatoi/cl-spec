@@ -66,8 +66,6 @@
 
 (deftest validate-names-an-anonymous-spec-by-its-source-form
   (testing "an anonymous spec object reports its source form, not NIL"
-    ;; (RANGE 1 10) has no registered name, so :SPEC used to fall back to NIL
-    ;; and the report read literally "99 does not satisfy NIL."
     (let ((condition (handler-case
                           (progn (validate (normalize-spec-form '(range 1 10)) 99) nil)
                         (spec-violation (c) c))))

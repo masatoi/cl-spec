@@ -283,8 +283,6 @@
     (error (condition) condition)))
 
 (deftest a-spec-is-registered-only-under-a-name-the-dsl-can-refer-to
-  ;; Issue #78: DEFSPEC refused these names, but the registry took them, and a
-  ;; spec registered as STRING then shadowed the type when looked up by name.
   (let ((registry (make-hash-table-registry))
         (spec (normalize-spec-form 'integer)))
     (dolist (name '(nil :keyword string integer t))
@@ -326,9 +324,6 @@
                  'cl-spec-error)))))
 
 (deftest every-definition-kind-refuses-a-name-the-dsl-could-not-write
-  ;; DEFSPEC-FUNCTION, DEFPROPERTY and DEFGENERATOR refuse NIL and keywords as
-  ;; names, and the spec write already did; the other three writes checked only
-  ;; that the name was a symbol.
   (let ((registry (make-hash-table-registry)))
     (dolist (name '(nil :keyword-name "string-name"))
       (dolist (write (list (lambda () (registry-register-function-spec registry name :stored))
@@ -363,11 +358,7 @@
 #+sbcl
 (deftest concurrent-registration-keeps-the-reverse-index-complete
   (testing "every name registered from every thread is in the reverse index"
-    ;; §73.4 #8 measured 8 threads registering 3000 properties and got 1146 of
-    ;; them back from PROPERTIES-FOR.  This test registers 4000 and lost 2789 of
-    ;; them before the lock existed.  INDEX-PROPERTY pushes onto a list it has
-    ;; just read, so a lost update leaves the names table whole and only the
-    ;; reverse index short -- and nothing said so.
+    ;; A missing reverse-index entry can leave the table of property names complete.
     (let ((registry (make-hash-table-registry))
           (threads 8)
           (per-thread 500))

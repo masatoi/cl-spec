@@ -572,8 +572,8 @@ The fnv1a64-v2 format hashes acyclic substructures by content.
 Missing or opaque declarations return NIL/NIL with explanatory omissions.
 Extension programming errors propagate rather than becoming incompleteness."
   (when (symbolp designator)
-    ;; A name can denote a spec, a property and a function spec at once, so a
-    ;; symbol designator says which with :ENTITY-KIND (issue #79).
+    ;; A name can denote a spec, a property and a function spec at once.
+    ;; :ENTITY-KIND selects which definition to digest.
     (unless (typep entity-kind '(member :spec :property :function-spec))
       (error 'invalid-argument
              :datum entity-kind :expected-type '(member :spec :property :function-spec)

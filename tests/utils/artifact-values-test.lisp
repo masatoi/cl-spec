@@ -64,9 +64,7 @@
                                                                  (list 10 text)))))))))
 
 (deftest symbols-decode-the-same-under-any-package
-  ;; A package-local nickname of *PACKAGE* that spells a global package name
-  ;; used to redirect the decoded symbols, so one artifact named different
-  ;; definitions depending on the caller's package.
+  ;; Decode symbols by their recorded home package, independent of local nicknames.
   (let ((host (make-package (symbol-name (gensym "AV-HOST")) :use '()))
         (view (make-package (symbol-name (gensym "AV-VIEW")) :use '()))
         (wire (serialize-artifact-value 'cl-user::av-probe)))
@@ -109,7 +107,6 @@
          (value (decode-artifact-value (list 4 digits)))
          (allocated (- (sb-ext:get-bytes-consed) before)))
     (ok (= value (parse-integer digits)))
-    ;; Digit-by-digit parsing allocated about 7 MB for 4096 digits.
     (ok (< allocated (* 512 1024)) (format nil "~D bytes" allocated)))
   (testing "the decoder accepts no integer the encoder would refuse"
     (ok (eq :integer-limit

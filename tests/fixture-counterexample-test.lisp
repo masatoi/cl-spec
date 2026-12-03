@@ -99,9 +99,6 @@
       (ok (= 1 *setups*)))))
 
 (deftest fixture-artifact-recheck-records-a-missing-target
-  ;; A version 1 recheck records an error the run met as :CONTRACT-ERROR; the
-  ;; fixture recheck let UNBOUND-TARGET escape, so a batch of rechecks over
-  ;; saved fixture artifacts stopped at the first one whose target was gone.
   (with-contract
     (let* ((*mode* :missing-update)
            (artifact (cl-spec:make-counterexample-artifact (fixture-check '(30 10))))

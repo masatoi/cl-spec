@@ -50,7 +50,7 @@
                     cl-spec/src/conditions:invalid-property-form
                     cl-spec/src/conditions:invalid-function-spec-form
                     cl-spec/src/conditions:invalid-generator-form))
-      ;; The length limit keeps this regression safe even before the fix.
+      ;; Bound diagnostic printing if it follows the cycle.
       (let* ((*print-circle* nil)
              (*print-length* 20)
              (condition (make-condition type :form form :reason "finite list required"))
@@ -312,8 +312,6 @@ compile this file rather than let the call reach the entry point."
                                               artifact :state-policy :bogus))))))))))
 
 (deftest a-result-replays-only-the-run-it-came-from
-  ;; Issue #84: a result handed to another property donated its seed, profile and
-  ;; options, and a failed run could then look fixed.
   (let ((cl-spec/src/registry:*registry* (cl-spec/src/registry:make-hash-table-registry)))
     (eval '(cl-spec/src/dsl:defproperty replay-source ((x (range integer 0 100))) (< x 50)))
     (eval '(cl-spec/src/dsl:defproperty replay-other ((x (range integer 0 100))) t))

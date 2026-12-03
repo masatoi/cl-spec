@@ -180,13 +180,6 @@
     (eval '(cl-spec/src/dsl:defproperty profile-sensitive ((x small))
              (:trials (:smoke 5 :normal 200))
              (< x 500)))
-    ;; DEFPROPERTY's :TRIALS clause takes exactly one plist argument, not one
-    ;; sub-list per profile: (:trials (:smoke 5) (:normal 200)) would parse,
-    ;; but EXPAND-PROPERTY-DEFINITION only keeps the first sub-list, silently
-    ;; dropping :NORMAL and leaving RESOLVE-TRIALS to fall back to the
-    ;; backend's default trial count instead of 200. Asserting the full plist
-    ;; survived DEFPROPERTY is what makes the rest of this test discriminate
-    ;; the fix from that bug, rather than passing whichever trial count wins.
     (testing "both profiles survive DEFPROPERTY, not just the first sub-clause"
       (ok (equal '(:smoke 5 :normal 200)
                  (cl-spec/src/property:property-trials
@@ -245,17 +238,10 @@
       (ok (zerop calls)))))
 
 (deftest replay-from-a-result-uses-its-recorded-profile
-  ;; This is the regression test for the round-trip defect recorded as D5 Form A in
-  ;; docs/cl-spec-defect-corpus.md: REPLAY-PROPERTY's docstring recommends passing the
-  ;; PROPERTY-RESULT itself so an agent need not dig the seed out of it, but before this
-  ;; fix PROPERTY-RESULT has no profile slot, so that spelling silently replays under
-  ;; :NORMAL's trial budget instead of the profile the original run actually used.
   (with-fresh-registry
     (eval '(cl-spec/src/dsl:defspec d5-thousand (range integer 1 1000)))
-    ;; D5-INNER fails for exactly one value in a thousand.  :NORMAL's 5-trial budget
-    ;; is far too small to reliably find it; :STRESS's 20000-trial budget is large
-    ;; enough that it virtually always does.  That gap is what makes a replay under
-    ;; the wrong profile observable rather than a matter of luck.
+    ;; The predicate fails for one value in a thousand. The larger profile's
+    ;; budget makes a replay under the wrong profile observable.
     (eval '(cl-spec/src/dsl:defproperty d5-inner ((x d5-thousand))
              (:trials (:normal 5 :stress 20000))
              (/= x 500)))
@@ -264,9 +250,6 @@
         (ok (eq :failed (property-result-status first-run))))
       (testing "replaying with the result object and no :profile argument reproduces
 the failure"
-        ;; This is the documented spelling: pass the result, not the seed, and no
-        ;; :PROFILE.  Before the fix, this assertion sees :PASSED instead of :FAILED,
-        ;; because the replay silently ran under :NORMAL's 5-trial budget.
         (let ((replayed (replay-property 'd5-inner first-run)))
           (ok (eq :failed (property-result-status replayed)))
           (ok (equal (property-result-counterexample first-run)
@@ -388,9 +371,6 @@ exactly as before this fix"
              (:trials (:normal 0))
              (integerp x)))
     (testing "a budget of zero executes nothing, so there is nothing to have passed"
-      ;; §73.3's zero-count success, in the older family.  CHECK-FUNCTION
-      ;; already reports :SKIPPED here and its docstring teaches the rule; an
-      ;; agent that learned it there reads this :PASSED as a verification.
       (let ((result (run-property 'budgeted-to-nothing)))
         (ok (eq :skipped (property-result-status result)))
         (ok (not (eq :passed (property-result-status result))))
@@ -403,9 +383,6 @@ exactly as before this fix"
              (:trials (:normal 5))
              (integerp x)))
     (testing "a bad seed is a TYPE-ERROR here as it is everywhere else"
-      ;; REPLAY-PROPERTY and CHECK-FUNCTION both validate and both accept a
-      ;; result in place of the integer.  RUN-PROPERTY accepted neither and
-      ;; leaked a condition naming CL-SPEC/SRC/UTILS/RANDOM::SEED.
       (ok (handler-case (progn (run-property 'always-holds-here :seed -1) nil)
             (type-error () t)))
       (ok (handler-case (progn (run-property 'always-holds-here :seed "1") nil)

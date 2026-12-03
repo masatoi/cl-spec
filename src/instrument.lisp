@@ -445,8 +445,6 @@ captured function objects, lexical and inlined calls are not intercepted."
   (let ((keywords (if (and options (not (keywordp (first options))))
                       (list* :registry (first options) (rest options))
                       options)))
-    ;; A misspelt option such as :SCOPE would otherwise reach the internal
-    ;; helper as an unknown keyword argument (issue #79).
     (check-argument keywords '(satisfies instrument-options-p) 'instrument-function :options)
     (apply #'install-contract name keywords)))
 

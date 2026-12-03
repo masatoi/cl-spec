@@ -152,8 +152,6 @@
   (+ x (or a 0)))
 
 (deftest refused-rest-key-draws-are-counted-in-the-generation-report
-  ;; A rest tail of two members, of which only those without :A make a valid
-  ;; call, is refused most of the time; those refusals were retried silently.
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
         (*mostly-refused-calls* 0))
     (cl-spec:defspec-function mostly-refused-target

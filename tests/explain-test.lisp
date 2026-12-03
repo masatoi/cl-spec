@@ -97,8 +97,7 @@
 
 #+sbcl
 (deftest range-refuses-not-a-number
-  ;; Issue #61: both comparisons are false for NaN, so NaN used to pass with
-  ;; float traps masked and signal FLOATING-POINT-INVALID-OPERATION without.
+  ;; With float traps masked, both range comparisons with NaN return false.
   (let ((nan (quiet-nan)))
     (testing "with the default traps NaN is refused and nothing escapes"
       (let ((datum (first (errors-for '(range real 0 10) nan))))
@@ -136,8 +135,6 @@
     (testing "an unregistered name signals UNKNOWN-SPEC"
       (ok (signals (explain-data 'absent 1 :registry registry) 'unknown-spec)))
     (testing "an anonymous spec object reports its source form as :SPEC, not NIL"
-      ;; (RANGE 1 10) has no registered name, so :SPEC used to fall back to
-      ;; NIL and EXPLAIN would print literally "does not satisfy NIL."
       (let ((data (explain-data (normalize-spec-form '(range 1 10)) 99)))
         (ok (equal '(range 1 10) (getf data :spec)))))))
 
@@ -235,11 +232,7 @@
                             (normalize-spec-form '(and integer (satisfies plusp))
                                                  :name 'positive-money))
     (testing "a failing conjunction prints exactly one line per conjunct, no duplicate"
-      ;; Pinned to the exact text, not just SEARCH: PRINT-EXPLAIN-ERROR used to
-      ;; recurse into the failing conjunct's own :ERRORS after the checklist
-      ;; already printed its line, rendering the failing conjunct twice. A
-      ;; SEARCH-only assertion cannot see an extra line, so this checks the
-      ;; full rendering instead.
+      ;; Comparing the full rendering detects duplicate checklist entries.
       (let ((text (with-output-to-string (stream)
                     (explain 'positive-money -100 :stream stream :registry registry))))
         (ok (string= (format nil "-100 does not satisfy POSITIVE-MONEY~%  ✓ INTEGER~%  ✗ PLUSP~%")
