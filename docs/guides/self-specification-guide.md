@@ -49,14 +49,12 @@ checks create their failing property in a private registry. The round-trip law
 rechecks the deserialized artifact against that registry and requires
 `:same-failure`. A recheck against an empty registry returns `:definition-missing`.
 
-`cl-spec:registry-register-property`'s self-contract goes one step further: it
-declares a `:fresh` fixture whose recipe is a scenario keyword (`:new`,
-`:replace`, `:refused-targets` or `:refused-tags`). Setup builds a fresh target
-registry from that keyword for every trial, pre-registers a sentinel property,
-and the `:capture`/`:state-post` forms read only the public readers.
-The target API changes that per-trial registry, never `cl-spec:*registry*`.
-Introspection and state observation are read-only; they never prepare or restore
-state.
+The self-contract for `cl-spec:registry-register-property` takes a scenario
+keyword as its fixture recipe (`:new`, `:replace`, `:refused-targets` or
+`:refused-tags`). Setup builds a fresh target registry and pre-registers a
+sentinel property for every trial. The `:around` wrapper scopes the frame
+observer to that registry. The observer and the `:capture` and `:state-post`
+forms use the public registry readers.
 
 ## 3. Find the contract and properties for a symbol
 
@@ -243,8 +241,8 @@ Against the shipped registry this contract passes, so `make-counterexample-artif
 refuses the passed result with `invalid-counterexample-artifact`; the snippet
 needs a faulty registry, as described next.
 
-The recipe has no shrinker: each keyword selects its own case and the case name
-is part of the failure identity, so no other keyword could keep the same failure.
+The recipe generator keeps the exact scenario on failure. The two malformed
+arguments share the `:refused` case and have distinct recipes.
 `tests/self-api-contracts-test.lisp` shows the whole path by binding
 `cl-spec/specs:*registry-constructor*` to a faulty
 registry subclass: the saved recipe reports `:same-failure` under the fault and
@@ -281,6 +279,37 @@ alist registry, which conforms, and against a variant that keeps stale index
 entries on re-registration, which fails exactly the registration contract and
 the two re-registration laws. The suite checks sequential behaviour only; it does
 not test concurrency or recovery from an error inside your methods.
+
+### Inspect and check property registration requirements
+
+With a standard hash-table registry for the bundle, `register-specifications`
+also installs the law set for property registration. Its two obligations bind
+the expected registration outcomes to the Function Spec and preservation of
+unrelated indexes to the existing replacement property. The evidence policy
+requires completion of the requested trials, at least two checked trials per
+run, and at least one checked trial in each declared contract case.
+
+```lisp
+(let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+      (target 'cl-spec:registry-register-property))
+  (cl-spec/specs:register-specifications)
+  (let ((report (cl-spec:check-requirements target :seeds '(42) :trials 50)))
+    (values (getf report :verdict) (getf report :obligations))))
+```
+
+`requirements-data` inspects the bindings before a run. Pass the report's
+`:evidence` to `assess-requirements` to judge the saved evidence against the
+current declarations. The Rove test runs all four fixture recipes in order and
+checks both the requirement verdict and the suite status.
+
+The fixture frame observes property definitions by identity and individual
+memberships under the scenarios' target and tag keys in both indexes. Successful
+writes may change the subject and its submitted or replaced memberships.
+Refused writes allow no observed key to change. `:state-post` still checks the
+exact outcome of each write. Use `check-fixture` to check the frame for one
+recipe. `check-call` with raw arguments checks the case and `:state-post` outside
+the fixture observer's scope. A passed frame in a raw call reflects that empty
+observer scope.
 
 ## 8. Finite corpus, public domain and unverified scope
 

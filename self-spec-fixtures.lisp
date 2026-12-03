@@ -27,6 +27,10 @@
    #:*foreign-duplicate-name*
    #:*registration-scenario-kinds*
    #:registration-scenario-arguments
+   #:call-with-registration-frame
+   #:registration-frame-arguments
+   #:registration-frame-table
+   #:registration-frame-allowed-keys
    #:*scripted-registration-scenarios*
    #:*scripted-state-inputs*
    #:*scripted-validate-inputs*
@@ -302,6 +306,55 @@ fixture recipe, so this function is its whole state construction."
                     "not-a-symbol"
                     (list (self-registration-name :new-tag)
                           (self-registration-name :shared-tag))))))
+
+(defvar *registration-frame-registry* nil
+  "Registry that the active registration fixture exposes to its frame observer.")
+
+(defvar *registration-frame-property-ids* nil
+  "Trial-local identities for property definitions in successive frame snapshots.")
+
+(defun call-with-registration-frame (trial)
+  "Scope the registration observer to one fixture trial."
+  (let ((*registration-frame-registry* nil)
+        (*registration-frame-property-ids* (make-hash-table :test #'eq)))
+    (funcall trial)))
+
+(defun registration-frame-arguments (scenario)
+  "Build a new registration scenario and expose its registry within the fixture."
+  (let ((arguments (registration-scenario-arguments scenario)))
+    (setf *registration-frame-registry* (first arguments))
+    arguments))
+
+(defun registration-frame-table ()
+  "Project property identities and fixture index memberships through registry readers."
+  (let ((table (make-hash-table :test #'equal))
+        (registry *registration-frame-registry*)
+        (ids *registration-frame-property-ids*))
+    (when registry
+      (dolist (name (cl-spec:registry-list-properties registry))
+        (multiple-value-bind (property present) (registry-find-property registry name)
+          (setf (gethash (list :property name) table)
+                (when present
+                  (or (gethash property ids)
+                      (setf (gethash property ids) (1+ (hash-table-count ids))))))))
+      ;; Observe the fixture's key vocabulary in both indexes to catch index mixing.
+      (loop for (role key) on *self-registration-names* by #'cddr
+            unless (member role '(:subject :sentinel))
+              do (dolist (name (registry-properties-for registry key))
+                   (incf (gethash (list :target key name) table 0)))
+                 (dolist (name (registry-properties-with-tag registry key))
+                   (incf (gethash (list :tag key name) table 0)))))
+    table))
+
+(defun registration-frame-allowed-keys (name targets tags replacing-p)
+  "Allow changes only to NAME and its submitted or replaced index memberships."
+  (when (registration-index-shape-p targets tags)
+    (append (list (list :property name))
+            (mapcar (lambda (target) (list :target target name)) targets)
+            (mapcar (lambda (tag) (list :tag tag name)) tags)
+            (when replacing-p
+              (list (list :target (self-registration-name :old-target) name)
+                    (list :tag (self-registration-name :old-tag) name))))))
 
 (defun registration-scenario ()
   "Return an argument list for one scripted or randomly drawn registration scenario."
