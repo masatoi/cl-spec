@@ -10,7 +10,8 @@
            #:with-timer-bookkeeping
            #:call-with-shrink-candidate #:with-native-shrink
            #:with-native-candidate #:with-native-shrink-draw
-           #:call-with-run-limit-handoff #:run-clock-start))
+           #:call-with-run-limit-handoff #:run-clock-start
+           #:check-deadline #:with-deadline-checkpoint))
 (in-package #:cl-spec/src/time-limits)
 
 (defstruct (run-limits (:copier nil))
@@ -24,8 +25,8 @@
 #+(and sbcl sb-thread)
 (defstruct (deadline-clock (:constructor make-deadline-clock (deadline expire phase paused-timers))
                            (:copier nil))
-  "An armed clock in the current thread."
-  deadline expire phase paused-timers boundary timer outward-catches (armed-p t))
+  "One deadline in the current thread, either armed, held for a checkpoint, or retired."
+  deadline expire phase paused-timers boundary (state :armed))
 
 (defvar *run-limits* nil)
 (defvar *active-run-limits* nil)
@@ -138,96 +139,13 @@
   (when cleanup (record-timeout-cleanup owner cleanup))
   (throw (run-limits-tag owner) nil))
 
-#+(and sbcl sb-thread)
+#+(and sbcl sb-thread (not (and win32 x86)))
 (defmacro current-unwind-block ()
   "Read the current thread's unwind-protect link using this SBCL's representation."
   (let ((accessor (find-symbol "CURRENT-UWP-BLOCK-SAP" "SB-DI")))
     (if (and accessor (macro-function accessor))
         `(,accessor)
         '(sb-int:descriptor-sap sb-vm::*current-unwind-protect-block*))))
-
-#+(and sbcl sb-thread)
-(defmacro current-catch-block ()
-  (let ((accessor (find-symbol "CURRENT-CATCH-BLOCK-SAP" "SB-DI")))
-    (if (and accessor (macro-function accessor))
-        `(,accessor)
-        '(sb-int:descriptor-sap sb-vm::*current-catch-block*))))
-
-#+(and sbcl sb-thread)
-(defun stack-block-link (block slot)
-  (sb-sys:sap-ref-sap block (* slot sb-vm:n-word-bytes)))
-
-#+(and sbcl sb-thread)
-(defun local-catches-in-clock (clock)
-  (let ((protections
-          (loop for block = (current-unwind-block)
-                  then (stack-block-link block sb-vm:unwind-block-uwp-slot)
-                until (zerop (sb-sys:sap-int block))
-                collect block into live
-                when (sb-sys:sap= block (deadline-clock-boundary clock))
-                  return live)))
-    (loop for block = (current-catch-block)
-            then (stack-block-link block sb-vm:catch-block-previous-catch-slot)
-          until (zerop (sb-sys:sap-int block))
-          for protection = (stack-block-link block sb-vm:catch-block-uwp-slot)
-          while (member protection protections :test #'sb-sys:sap=)
-          collect (cons block protection))))
-
-#+(and sbcl sb-thread)
-(defun live-stack-block-p (address first slot)
-  (loop for block = first then (stack-block-link block slot)
-        until (zerop (sb-sys:sap-int block))
-        thereis (sb-sys:sap= address block)))
-
-#+(and sbcl sb-thread)
-(defun clock-deliverable-p (clock paused-timers)
-  (and (deadline-clock-armed-p clock)
-       (not (member clock paused-timers))
-       (let ((catches (deadline-clock-outward-catches clock)))
-         (or (null catches)
-             (and (member clock *timer-scopes*)
-                  (loop for (catch . protection) in catches
-                        ;; An outward unwind leaves the protection before
-                        ;; unlinking its catch. A redirect can unlink just
-                        ;; the catch while retaining that enclosing extent.
-                        thereis (and
-                                 (live-stack-block-p protection (current-unwind-block)
-                                                     sb-vm:unwind-block-uwp-slot)
-                                 (not (live-stack-block-p catch (current-catch-block)
-                                                          sb-vm:catch-block-previous-catch-slot)))))))))
-
-#+(and sbcl sb-thread)
-(defun retire-clock (clock)
-  (setf (deadline-clock-armed-p clock) nil)
-  (sb-ext:unschedule-timer (deadline-clock-timer clock)))
-
-#+(and sbcl sb-thread)
-(defun deliver-clock-timer (clock)
-  (when (and (deadline-clock-armed-p clock) (not (member clock *paused-timers*)))
-    (when (deadline-clock-outward-catches clock)
-      (setf (deadline-clock-outward-catches clock)
-            (delete-if-not (lambda (pair)
-                             (live-stack-block-p (cdr pair) (current-unwind-block)
-                                                 sb-vm:unwind-block-uwp-slot))
-                           (deadline-clock-outward-catches clock)))
-      (unless (deadline-clock-outward-catches clock)
-        (retire-clock clock)))
-    (when (clock-deliverable-p clock nil)
-      (expire-clock clock nil))))
-
-#+(and sbcl sb-thread)
-(defun suspend-outward-clock (clock cleanup)
-  (let ((phase (deadline-clock-phase clock)))
-    (when phase (record-phase-cleanup phase cleanup)))
-  (unless (deadline-clock-outward-catches clock)
-    (let ((catches (local-catches-in-clock clock)))
-      (cond
-        (catches
-         (setf (deadline-clock-outward-catches clock) catches)
-         ;; The first callback may already have run while masked by cleanup.
-         ;; The owning clock always cancels this timer on exit.
-         (sb-ext:schedule-timer (deadline-clock-timer clock) 0 :repeat-interval 1/100))
-        (t (retire-clock clock))))))
 
 (defun call-before-deadline (deadline on-timeout function
                              &optional phase (paused-timers *paused-timers*))
@@ -236,20 +154,25 @@
       (funcall function)
       #+(and sbcl sb-thread)
       (let* ((scope (make-deadline-clock deadline on-timeout phase paused-timers))
-             (timer (sb-ext:make-timer (lambda () (deliver-clock-timer scope)))))
-        (setf (deadline-clock-timer scope) timer)
+             (timer (sb-ext:make-timer
+                     (lambda ()
+                       (when (and (eq :armed (deadline-clock-state scope))
+                                  (not (member scope *paused-timers*)))
+                         (expire-clock scope nil))))))
         (sb-sys:without-interrupts
           (unwind-protect
                (let ((remaining (- deadline (get-internal-real-time)))
                      (*timer-scopes* (cons scope *timer-scopes*))
                      (*paused-timers* paused-timers))
+                 #-(and win32 x86)
                  (setf (deadline-clock-boundary scope) (current-unwind-block))
-                 (when (<= remaining 0) (funcall on-timeout))
+                 (when (<= remaining 0) (expire-clock scope nil))
                  (sb-ext:schedule-timer timer (/ remaining internal-time-units-per-second))
                  (multiple-value-prog1 (sb-sys:with-local-interrupts (funcall function))
                    ;; A foreign call or an interrupt-safe extent can delay delivery.
-                   (when (>= (get-internal-real-time) deadline) (funcall on-timeout))))
-            (retire-clock scope))))
+                   (when (>= (get-internal-real-time) deadline) (expire-clock scope nil))))
+            (setf (deadline-clock-state scope) :retired)
+            (sb-ext:unschedule-timer timer))))
       #-(and sbcl sb-thread)
       (funcall on-timeout)))
 
@@ -356,11 +279,14 @@
     (setf (timed-phase-name *timed-phase*) phase)))
 
 #+(and sbcl sb-thread)
-(defun earliest-active-clock (clocks &optional excluded-phase (paused-timers *paused-timers*))
+(defun earliest-active-clock
+    (clocks &key excluded-phase (paused-timers *paused-timers*) include-held)
   (let ((earliest nil))
     (dolist (clock clocks earliest)
       (let ((phase (deadline-clock-phase clock)))
-        (unless (or (not (clock-deliverable-p clock paused-timers))
+        (unless (or (not (member (deadline-clock-state clock)
+                                 (if include-held '(:armed :held) '(:armed))))
+                    (member clock paused-timers)
                     (and phase (or (eq phase excluded-phase)
                                    (run-limits-timeout (timed-phase-owner phase)))))
           (when (or (null earliest)
@@ -374,12 +300,27 @@
 
 #+(and sbcl sb-thread)
 (defun expire-clock (clock cleanup)
-  ;; A repeating SBCL timer rearms when its callback unwinds. Cancel it before
-  ;; delivering once so it cannot interrupt this timeout's own rollback.
-  (when (deadline-clock-outward-catches clock) (retire-clock clock))
+  (setf (deadline-clock-state clock) :retired)
   (let ((phase (deadline-clock-phase clock)))
     (when (and phase cleanup) (record-phase-cleanup phase cleanup)))
   (funcall (deadline-clock-expire clock)))
+
+(defun check-deadline ()
+  "At a safe point in the current thread, deliver an expired deadline awaiting delivery.
+Use the existing deadline and checker's timeout path, including a deadline held
+during an outward fixture exit. Returns NIL when execution may continue."
+  #+(and sbcl sb-thread)
+  (when *timer-scopes*
+    (with-timer-bookkeeping
+      (let ((clock (earliest-active-clock *timer-scopes* :include-held t)))
+        (when (and clock (<= (deadline-clock-deadline clock) (get-internal-real-time)))
+          (expire-clock clock nil)))))
+  nil)
+
+(defmacro with-deadline-checkpoint (&body body)
+  "Evaluate BODY, check the deadline on return, and preserve all its values."
+  `(multiple-value-prog1 (locally ,@body)
+     (check-deadline)))
 
 #+(and sbcl sb-thread)
 (defun check-enclosing-clocks-after-timeout (limits)
@@ -450,10 +391,11 @@
              (timed-phase-deadline frame)))
          ;; An in-flight timeout can yield to a clock enclosing its owner.
          (clocks (if pending (run-limits-enclosing-clocks pending) *timer-scopes*))
-         (clock (earliest-active-clock clocks (when candidate-deadline frame)))
+         (clock (earliest-active-clock clocks :excluded-phase
+                                       (when candidate-deadline frame)))
          (clock-phase (when clock (deadline-clock-phase clock)))
          (enclosing-clock (if (and frame (eq clock-phase frame))
-                              (earliest-active-clock clocks frame)
+                              (earliest-active-clock clocks :excluded-phase frame)
                               clock))
          (deadline (when clock (deadline-clock-deadline clock)))
          (run-limit (if clock-phase (timed-phase-limit clock-phase) :cleanup))
@@ -463,7 +405,7 @@
          ;; A transfer out of a cleanup also leaves that hook's timer mask.
          (surviving-clock
            (when surviving-clocks
-             (earliest-active-clock surviving-clocks nil
+             (earliest-active-clock surviving-clocks :paused-timers
                                     (deadline-clock-paused-timers (first surviving-clocks)))))
          (tag (list nil))
          (status (catch tag
@@ -492,14 +434,16 @@
     (when frame (record-phase-cleanup frame cleanup))
     (when pending (record-timeout-cleanup pending cleanup))
     (unless (or body-returned-p pending)
-      ;; Watch an expired outward clock for evidence that rollback redirected
-      ;; the exit. Future deadlines keep their ordinary callback.
+      ;; Outward or unknown exits may still be unwinding through caller rollback.
+      ;; A checkpoint can deliver these deadlines after control has returned.
       (loop for scopes on *timer-scopes*
             for clock = (first scopes)
+            for phase = (deadline-clock-phase clock)
             until (eq scopes surviving-clocks)
-            when (and (deadline-clock-armed-p clock)
+            when (and (member (deadline-clock-state clock) '(:armed :held))
                       (<= (deadline-clock-deadline clock) finished))
-              do (suspend-outward-clock clock cleanup)))
+              do (setf (deadline-clock-state clock) :held)
+                 (when phase (record-phase-cleanup phase cleanup))))
     (cond
       (delivery-clock (expire-clock delivery-clock cleanup))
       ((and body-returned-p (not pending) (or already-due candidate-expired-p (eq status :timeout)))

@@ -9,6 +9,8 @@
   (:export #:check-function-with-examples)
   (:import-from #:cl-spec/src/contract-runner #:check-contracts #:judge-contract-result)
   (:export #:check-contracts #:judge-contract-result)
+  (:import-from #:cl-spec/src/time-limits #:check-deadline #:with-deadline-checkpoint)
+  (:export #:check-deadline #:with-deadline-checkpoint)
   (:import-from #:cl-spec/src/law-requirements
                 #:register-law #:register-law-set #:register-requirements
                 #:requirements-data #:list-requirement-targets)

@@ -1241,22 +1241,42 @@ can replace the timeout transfer and let application execution continue. If
 control reaches the runner, the recorded timeout remains the result.
 
 When a non-local exit crosses a timed fixture cleanup, its destination matters.
-When SBCL exposes the destination, a deadline that expired during the hook
-stops the property before a catch within that run or trial resumes work.
+If a property catches the exit within its run or trial, a deadline that expired
+during the hook stops the property before work after the catch can continue.
 The same rule applies to a catch inside an enclosing timed cleanup hook.
 If the exit leaves the clock's scope, a deadline that elapsed during the hook
 allows rollback to finish and the original transfer to reach the caller.
 A deadline still in the future stays armed. It can expire during later
 application rollback or after that rollback redirects control into the run.
-If rollback redirects an outward exit to a catch inside an already expired
-clock, the runner can deliver the timeout when it observes that the catch has
-left while its enclosing protection remains active. Delivery is asynchronous.
-If both the catch and its protection have already left when the runner can
-observe them, work can continue until control returns to the runner.
+If the deadline has already expired and rollback replaces the outward exit with
+a second exit caught inside the run, use an explicit checkpoint at the point
+where property work resumes. The runner holds the expired deadline during the
+outward unwind so the original transfer can complete.
 
-On 32-bit x86 Windows, cleanup uses catch observation for local exits as well.
-SBCL's SEH cleanup entry supplies no destination. Timeout delivery may follow
-the catch, subject to the same observation limits.
+`with-deadline-checkpoint` evaluates its body, checks the earliest applicable
+deadline on return, and preserves all values if execution can continue.
+For example, wrap both the local catch and the surrounding rollback when work
+resumes after both have completed.
+
+```lisp
+(cl-spec:with-deadline-checkpoint
+  (catch 'resume-property
+    (unwind-protect (check-operation)
+      (when (rollback-and-continue-p)
+        (throw 'resume-property :rolled-back)))))
+```
+
+An outward transfer through this form proceeds through ordinary Lisp unwinding.
+Call `check-deadline` directly at other safe continuation points. It returns
+NIL when execution can continue. Checkpoints examine deadlines still awaiting
+delivery. An expired deadline uses the current check's timeout path and the
+original absolute deadline, with collected fixture cleanup evidence. A
+checkpoint inside a timed cleanup observes the cleanup's own clock while
+enclosing clocks are paused.
+
+On 32-bit x86 Windows, SBCL does not expose the destination to cleanup code,
+so a locally caught fixture exit can need an explicit checkpoint before the
+property resumes work.
 
 Foreign calls and code that defers asynchronous interrupts can postpone delivery.
 Fixture hooks and wrapper unwind code still own application resource release.
