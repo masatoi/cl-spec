@@ -1249,12 +1249,34 @@ allows rollback to finish and the original transfer to reach the caller.
 A deadline still in the future stays armed. It can expire during later
 application rollback or after that rollback redirects control into the run.
 If the deadline has already expired and rollback replaces the outward exit with
-a second exit caught inside the run, work after the catch can continue until the
-runner regains control. This can occur when interrupts are deferred across both
-the hook and the rollback.
+a second exit caught inside the run, use an explicit checkpoint at the point
+where property work resumes. The runner holds the expired deadline during the
+outward unwind so the original transfer can complete.
+
+`with-deadline-checkpoint` evaluates its body, checks the earliest applicable
+deadline on return, and preserves all values if execution can continue.
+For example, wrap both the local catch and the surrounding rollback when work
+resumes after both have completed.
+
+```lisp
+(cl-spec:with-deadline-checkpoint
+  (catch 'resume-property
+    (unwind-protect (check-operation)
+      (when (rollback-and-continue-p)
+        (throw 'resume-property :rolled-back)))))
+```
+
+An outward transfer through this form proceeds through ordinary Lisp unwinding.
+Call `check-deadline` directly at other safe continuation points. It returns
+NIL when execution can continue. Checkpoints examine deadlines still awaiting
+delivery. An expired deadline uses the current check's timeout path and the
+original absolute deadline, with collected fixture cleanup evidence. A
+checkpoint inside a timed cleanup observes the cleanup's own clock while
+enclosing clocks are paused.
 
 On 32-bit x86 Windows, SBCL does not expose the destination to cleanup code,
-so a locally caught exit can still lose the enclosing timeout.
+so a locally caught fixture exit can need an explicit checkpoint before the
+property resumes work.
 
 Foreign calls and code that defers asynchronous interrupts can postpone delivery.
 Fixture hooks and wrapper unwind code still own application resource release.

@@ -23,6 +23,7 @@ reserved for the implementation. [Generation and shrinking](../README.md#known-l
 | Sampling with the bundled backend | `sample`, `generator-for`, `current-generator-backend`, `*generator-backend*`, `backend-capabilities`, and `generate-value` on an opaque handle returned by `generator-for` for that backend |
 | Direct checks | `check-call`, `call-check-data`, `check-fixture`, `fixture-check-data`, `check-state-machine` |
 | Generated checks | `run-property`, `run-properties`, `replay-property`, `check-function`, `check-function-with-examples`, `result-data` |
+| Deadline checkpoints | `check-deadline`, `with-deadline-checkpoint` for an active timed check |
 | Contract suites | `check-contracts` |
 | Saved evidence and coverage | `evidence-summary`, `assess-evidence`, `coverage-schema`, `coverage-data`, `format-check-summary` |
 | Counterexamples | `counterexample-artifact`, `make-counterexample-artifact`, `counterexample-artifact-data`, `serialize-counterexample-artifact`, `deserialize-counterexample-artifact`, `recheck-counterexample`, `observation-failure-p`, `failure-identities-match-p` |
