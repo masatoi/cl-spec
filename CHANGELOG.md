@@ -1,5 +1,41 @@
 # Changelog
 
+## v1.1.0
+
+- Register reusable laws, compose named law sets, and declare requirements for
+  operations. Requirement reports distinguish missing specifications, failed
+  checks, insufficient evidence, and changes to tracked declarations. The
+  optional `cl-spec/laws` system provides reusable Common Lisp predicates.
+  [Law requirements guide](docs/guides/law-requirements.md) ·
+  [PR #228](https://github.com/masatoi/cl-spec/pull/228)
+- Run groups of function contracts and properties with `check-contracts`, and
+  integrate a contract suite into Rove with `cl-spec/rove:deftest-contract`.
+  Applications can load `cl-spec/definitions` to register contracts without
+  loading the checker.
+  [Contract runner](docs/guides/contract-runner.md) ·
+  [Loading definitions](README.md#load-contract-definitions)
+- Check which observed state a function may change with state frames. Fixture
+  `:around` isolation lets an application wrap a check and its fixture lifecycle
+  in a transaction or another isolation boundary.
+  [State frames](docs/guides/state-frames.md) ·
+  [Reproducible fixtures](docs/guides/reproducible-stateful-contracts.md)
+- On threaded SBCL, set run, trial, and fixture cleanup time limits. Use
+  `check-deadline` or `with-deadline-checkpoint` where execution resumes
+  inside a check after rollback. A checkpoint delivers a deadline still awaiting
+  notification and retains collected cleanup evidence. A locally caught fixture
+  exit on 32-bit x86 Windows SBCL can use the same checkpoint, verified under Wine.
+  [Time limits](README.md#generated-run-time-limits) ·
+  [PR #229](https://github.com/masatoi/cl-spec/pull/229)
+- Counterexample rechecks report whether the same declared clause failed.
+  New declaration digests are stable across compiler coalescing of identical
+  acyclic literals. Rechecks use the digest algorithm recorded in the saved artifact.
+  [Artifact compatibility](docs/compatibility.md#saved-counterexamples-and-replay)
+- Replace `(range nil 0 1)` with `(range 0 1)` or `(range real 0 1)` when
+  upgrading. The old spelling now signals `invalid-spec-form`. Rewriting a
+  declaration changes its digest for counterexample rechecks.
+  [Compatibility policy](docs/compatibility.md#cl-spec)
+- The ASDF system versions and generated-run provenance report `1.1.0`.
+
 ## v1.0.0
 
 The first stable release adopts the published 1.x compatibility policy for
