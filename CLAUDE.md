@@ -114,10 +114,10 @@ contracts, generators and laws in the currently bound `cl-spec:*registry*` witho
 instrumenting functions. Call `cl-spec/specs:register-specifications` to register
 again after clearing a registry or binding a fresh one. Executing the generated
 checks requires `cl-spec/check-it`. The bundle's fixtures, finite corpora and
-test-support specials live in `self-spec-fixtures.lisp` (package
-`cl-spec/self-spec-fixtures`), which defines no registration and is loaded only
-through `cl-spec/specs`. The structured generation and retained-counterexample
-corpus and helpers live in `self-generation-fixtures.lisp` (package
+test-support specials live in `specs/fixtures/scenarios.lisp` and
+`specs/fixtures/registry.lisp`. Both use the `cl-spec/self-spec-fixtures`
+package and define no registrations at load time. The structured generation and retained-counterexample
+corpus and helpers live in `specs/fixtures/structured-generation.lisp` (package
 `cl-spec/self-generation-fixtures`), which also registers nothing at load time
 (it registers only into a registry it binds per call). The bundle's suites
 require every run to be `:satisfied` under `cl-spec/specs:evidence-policy`, not
@@ -135,9 +135,12 @@ ASDF `package-inferred-system`: the package name equals the file path.
 | `src/ir.lisp` | `cl-spec/src/ir` |
 | `src/backends/check-it.lisp` | `cl-spec/src/backends/check-it` |
 | `tests/ir-test.lisp` | `cl-spec/tests/ir-test` |
-| `specs.lisp` | `cl-spec/specs` |
-| `self-spec-fixtures.lisp` | `cl-spec/self-spec-fixtures` |
-| `self-generation-fixtures.lisp` | `cl-spec/self-generation-fixtures` |
+| `specs.lisp` | `cl-spec/specs/registration`, the `cl-spec/specs` system entry point |
+| `specs/package.lisp` | `cl-spec/specs`, nickname `cl-spec/specs/package` |
+| `specs/registry.lisp` | `cl-spec/specs/registry` for registration, `cl-spec/specs` for declarations |
+| `specs/fixtures/scenarios.lisp` | `cl-spec/self-spec-fixtures` |
+| `specs/fixtures/registry.lisp` | `cl-spec/self-spec-fixtures` for the registry fixtures |
+| `specs/fixtures/structured-generation.lisp` | `cl-spec/self-generation-fixtures` |
 | `main.lisp` | `cl-spec/main`, nickname `cl-spec` |
 
 Adding a file requires no `.asd` change; dependencies are inferred from
@@ -195,9 +198,9 @@ implemented. Extended argument contracts remain deferred.
 
 ```
 main.lisp           Public API re-export (no logic)
-specs.lisp          Optional executable self-specification bundle
-self-spec-fixtures.lisp  Fixtures, finite corpora and test-support specials for the bundle
-self-generation-fixtures.lisp  Structured generation/shrinking corpus and helpers for the bundle
+specs.lisp          Entry point for the optional executable self-specification bundle
+specs/              Self-specifications by source module
+specs/fixtures/     Scenarios and structured generation corpora shared by the bundle and tests
 tests.lisp          Aggregate test system and rove runner
 src/                Implementation, one responsibility per file
 tests/              Rove suites, mirrored naming (*-test.lisp)

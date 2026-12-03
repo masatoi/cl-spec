@@ -723,9 +723,6 @@ A PROPERTY-RESULT supplied as SEED asks to re-apply a past run.  A property
 whose definition declares state constraints without a fixture refuses that with
 UNSUPPORTED-STATEFUL-OPERATION before generation, capture or the target, because
 nothing restores its state.  An integer SEED starts a new run and stays allowed."
-  ;; Guarded here rather than left to SEED->RANDOM-STATE, which answered an
-  ;; unusable seed with a condition naming an internal symbol.  A result stands
-  ;; in for its seed, as REPLAY-PROPERTY and CHECK-FUNCTION both allow.
   (check-keyword-arguments keyword-arguments '(:profile :seed :options :registry)
                            'run-property)
   (check-argument property-designator '(or symbol property) 'run-property

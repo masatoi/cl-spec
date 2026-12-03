@@ -357,8 +357,6 @@
                    offered))))))
 
 (deftest a-filtered-key-does-not-exhaust-a-map-that-holds-its-minimum
-  ;; Issue #83: after MIN-COUNT keys, the key's own AND filter reserved a unit the
-  ;; map had not checked for, so budgets 3 and 4 exhausted where 2 and 5 did not.
   (dolist (budget '(1 2 3 4 5 6 8))
     (testing (format nil "budget ~D completes with at least one key" budget)
       (multiple-value-bind (values report)

@@ -428,13 +428,7 @@ cannot be confused."
         (argument-generator nil)
         (fixture nil)
         (modifies nil))
-    ;; No "and there is more after it" guard, unlike PARSE-PROPERTY-BODY: a
-    ;; lone string there is the predicate, so consuming it would leave the
-    ;; property with no body.  DEFSPEC-FUNCTION has no body forms and a string
-    ;; can never be a clause, so a leading one is documentation whether or not
-    ;; anything follows -- and refusing (defspec-function ping "Ping.") while
-    ;; accepting both (defspec-function ping) and the same form with a clause
-    ;; after the string is an inconsistency, not a check.
+    ;; A leading string is documentation, even when no clauses follow.
     (when (stringp (first clauses))
       (setf documentation (pop clauses)))
     (dolist (clause clauses)
@@ -618,11 +612,6 @@ result.  Refusing is not the whole answer, but it is never the silent one."
 package the return value's name belongs to"
                  occurring candidate))))
     (when (and in-post parameterp)
-      ;; The :POST predicate binds the return value ahead of the parameters, so a
-      ;; parameter of the same name produced (LAMBDA (RESULT RESULT) ...) and a
-      ;; compiler error about a lambda list the author never wrote.  It is also
-      ;; genuinely ambiguous: the reader cannot tell which of the two the
-      ;; postcondition means.
       (function-spec-error
        (cons :post post)
        (format nil "~S is both a parameter and the name :post uses for the ~
@@ -845,9 +834,6 @@ read but never checked."
            (result (post-result-symbol post variables))
            (capture-names (mapcar #'first capture)))
       (when (and in-pre (not parameterp))
-        ;; Only when it is not a parameter: a precondition about a parameter the
-        ;; contract itself named RESULT is an ordinary precondition, and refusing
-        ;; it said something about the return value that the form does not do.
         (function-spec-error
          (cons :pre pre)
          (format nil ":pre runs before the call, so it cannot refer to ~S"

@@ -7,6 +7,12 @@ describe a symbol, run one check or all of them, and read the structured result.
 It also points at the fault-injection and repair-comparison procedure in
 `eval/README.md`.
 
+Find definitions in [`specs/`](../../specs/), which mirrors the relevant
+source modules. For example, registry writes are in
+[`specs/registry.lisp`](../../specs/registry.lisp) and validation in
+[`specs/validator.lisp`](../../specs/validator.lisp). The root
+[`specs.lisp`](../../specs.lisp) is the registration entry point.
+
 Everything named here exists in the current implementation; the `describe-*`
 printers are still stubs and no convenience API is invented for this guide.
 
@@ -160,7 +166,9 @@ refusing AND filter and constant map-key generators in an isolated registry. It
 checks the budget, reservation/rejection counts and absence of generated values;
 boundary tests exercise budgets 0, 1 and 5 and verify the exhaustion location.
 Exhaustion is never interpreted as evidence that the domain is unsatisfiable.
-Fixtures live in `self-generation-fixtures.lisp`, which depends only on the core.
+Generation fixtures live in
+[`specs/fixtures/structured-generation.lisp`](../../specs/fixtures/structured-generation.lisp),
+which depends only on the core.
 
 ## 5. Read a run
 
@@ -243,7 +251,7 @@ needs a faulty registry, as described next.
 
 The recipe generator keeps the exact scenario on failure. The two malformed
 arguments share the `:refused` case and have distinct recipes.
-`tests/self-api-contracts-test.lisp` shows the whole path by binding
+`tests/self-specs/registry-test.lisp` shows the whole path by binding
 `cl-spec/specs:*registry-constructor*` to a faulty
 registry subclass: the saved recipe reports `:same-failure` under the fault and
 `:passed` without it. Case-carrying contracts refuse runtime instrumentation. Do
@@ -279,6 +287,11 @@ alist registry, which conforms, and against a variant that keeps stale index
 entries on re-registration, which fails exactly the registration contract and
 the two re-registration laws. The suite checks sequential behaviour only; it does
 not test concurrency or recovery from an error inside your methods.
+
+The registry contract tests in
+[`tests/self-specs/registry-test.lisp`](../../tests/self-specs/registry-test.lisp)
+share the recipe builders and frame observer in
+[`specs/fixtures/registry.lisp`](../../specs/fixtures/registry.lisp).
 
 ### Inspect and check property registration requirements
 
@@ -359,18 +372,16 @@ The comparison between an agent that may use the fixed self-specifications
 No model was invoked, so no efficiency or quality improvement is reported. The
 record shape in `eval/record-template.json` records unmeasured values as
 `null`, never `0`, and marks `comparison_status` `not-run` until both conditions
-have actually been executed. One comparison limitation is already known:
-condition A must also drop `api-docs.lisp`, `tests/api-docs-test.lisp` and the
-instrumentation-status integration test because they import the bundle (the docs
-test through `api-docs.lisp`), so the two conditions differ by
-more than self-spec availability; `eval/README.md` records this explicitly.
+have actually been executed. Condition A retains the conventional registry
+and state-observation suites. It excludes the API documentation generator and
+tests that rely on the bundle, as described in [the evaluation guide](../../eval/README.md).
 
 ## 10. Spec → API → property → test → eval task
 
 | Self-specification | Public API | Related property | Test | Eval task |
 |---|---|---|---|---|
 | Validation verdicts and reference errors | `validate`, `validp`, `explain-data` | `validate-cases-classify-admitted-and-refused`, `validation-preserves-values-or-explains-refusal` | `self-specs-test`, `self-api-contracts-test` | — |
-| `:capture`/`:state-post` registration contract | `registry-register-property` | `registration-replacement-preserves-unrelated-indexes` | `self-specs-test`, `self-api-contracts-test` | `registry-stale-index` |
+| `:capture`/`:state-post` registration contract | `registry-register-property` | `registration-replacement-preserves-unrelated-indexes` | `self-specs-test`, `self-specs/registry-test` | `registry-stale-index` |
 | Function Spec projection | `function-spec-data` | `function-spec-projection-retains-declared-state` | `self-specs-test`, `self-api-contracts-test` | `function-spec-capture-drop` |
 | Result projection | `result-data` | `result-projection-retains-state-evidence` | `self-specs-test`, `self-api-contracts-test` | `result-state-evidence-drop` |
 | One-shot concrete invocation | `check-call` | `one-shot-check-reuses-the-single-trial-classifier`, `one-shot-check-observes-a-named-case-and-state-once` | `check-call-test`, `self-specs-test`, `self-api-contracts-test` | — |

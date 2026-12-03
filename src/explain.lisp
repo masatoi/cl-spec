@@ -352,14 +352,9 @@ one, ERRORS are returned as they are."
          (compiled (mapcar (lambda (child) (compile-node child context)) children))
          (descriptors (mapcar #'expected-descriptor children)))
     (lambda (value path)
-      ;; The first branch that admits VALUE decides the answer, and the
-      ;; branches after it cannot change it, so they are not checked.  Every
-      ;; branch's errors are needed only when none admits VALUE, so the branches
-      ;; are checked for admission alone: the refusals an admitted value meets in
-      ;; earlier branches are never rendered, which kept a recursive value N deep
-      ;; from costing N^2.  When every branch refuses, the errors that pass
-      ;; collected have their paths rendered once -- no branch, predicate or
-      ;; reader is run a second time.
+      ;; The first branch that admits VALUE decides the answer. Deferring path
+      ;; rendering avoids quadratic work on deeply recursive admitted values.
+      ;; If every branch refuses, render the collected errors without rerunning checks.
       (let ((branch-errors '()))
         (dolist (function compiled)
           (let ((errors (let ((*validity-only* t))
@@ -394,10 +389,7 @@ Nested datums sit under :ERRORS (a conjunction, a reference, a field) or under t
         (cond
           ((null errors)
            (list (error-datum :negation-failed path value :expected expected)))
-          ;; A value that contains itself is admitted by no recursive spec, and a
-          ;; NOT must not turn that refusal into an admission: where the cycle is
-          ;; cut depends on whether the check entered through a reference, so a
-          ;; flipped cut made an alias and its target disagree (issue #87).
+          ;; Negation preserves a cyclic refusal wherever validation enters the cycle.
           ((errors-mention-cycle-p errors) errors)
           (t nil))))))
 

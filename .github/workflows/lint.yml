@@ -24,9 +24,6 @@ jobs:
           cd mallet && make
           echo "$GITHUB_WORKSPACE/mallet" >> "$GITHUB_PATH"
 
-      # Advisory while the skeleton is being built: the findings are real but are
-      # scheduled for one batch cleanup, so a red lint job here would be noise on
-      # every PR.  Flip continue-on-error off once that cleanup lands.
       - name: Run mallet lint
         continue-on-error: true
         run: |

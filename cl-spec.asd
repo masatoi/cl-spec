@@ -26,6 +26,13 @@
   :depends-on ("cl-spec"
                "cl-spec/src/instrument"))
 
+(asdf:defsystem "cl-spec/self-spec-fixtures"
+  :depends-on ("cl-spec/specs/fixtures/scenarios"
+               "cl-spec/specs/fixtures/registry"))
+
+(asdf:defsystem "cl-spec/self-generation-fixtures"
+  :depends-on ("cl-spec/specs/fixtures/structured-generation"))
+
 ;;; CL-SPEC/EXAMPLES/STRUCTURED-DATA is an inferred subsystem of the
 ;;; package-inferred primary system above: examples/structured-data.lisp defines
 ;;; package CL-SPEC/EXAMPLES/STRUCTURED-DATA, and ASDF derives the system and its

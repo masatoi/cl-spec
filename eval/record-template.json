@@ -14,10 +14,13 @@
     "revision": null,
     "files": [
       {"path": "specs.lisp", "sha256": null},
-      {"path": "self-spec-fixtures.lisp", "sha256": null},
+      {"path": "specs/", "sha256": null},
       {"path": "tests/self-specs-test.lisp", "sha256": null},
       {"path": "tests/self-properties-test.lisp", "sha256": null},
       {"path": "tests/self-api-contracts-test.lisp", "sha256": null},
+      {"path": "tests/self-specs/registry-test.lisp", "sha256": null},
+      {"path": "tests/self-specs/state-observation-test.lisp", "sha256": null},
+      {"path": "tests/registry-conformance-test.lisp", "sha256": null},
       {"path": "eval/tasks/", "sha256": null}
     ],
     "declaration_digest_note": "A declaration digest is not enough: helper implementations outside its coverage are recorded by file hash too."

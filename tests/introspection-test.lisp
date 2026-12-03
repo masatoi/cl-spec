@@ -160,9 +160,6 @@ signals, or NIL if it signals no such condition."
           (ok (nth-value 2 (get-properties data (list key)))))))))
 
 (deftest projections-are-copies-the-caller-may-change
-  ;; The projections handed out the stored forms themselves, so changing the
-  ;; returned data rewrote the registered declaration while its compiled
-  ;; predicate kept running the old one.
   (let ((cl-spec/src/registry:*registry* (make-hash-table-registry)))
     (eval (copy-tree '(cl-spec/src/dsl:defspec copied-digit (range integer 0 9))))
     (eval (copy-tree '(cl-spec/src/dsl:defspec-function copied-negate

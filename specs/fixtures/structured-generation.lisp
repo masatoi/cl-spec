@@ -1,4 +1,4 @@
-;;;; self-generation-fixtures.lisp
+;;;; specs/fixtures/structured-generation.lisp
 
 (defpackage #:cl-spec/self-generation-fixtures
   (:use #:cl)

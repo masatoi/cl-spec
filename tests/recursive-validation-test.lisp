@@ -130,8 +130,6 @@ than left to hang the suite."
       (setf node (list node node)))))
 
 (deftest shared-objects-validate-in-linear-time
-  ;; Issue #85: memoized reference results were scanned linearly per value, so a
-  ;; value reached at N positions cost N^2.
   (let ((registry (registry-with '(leaf (or string real null))
                                  '(tree (or integer (tuple tree tree))))))
     (testing "a list of one shared string under a named spec is checked within a second"
@@ -173,9 +171,6 @@ than left to hang the suite."
   (progn (funcall thunk) 0))
 
 (deftest deep-recursive-values-validate-in-linear-space
-  ;; The path trie of #85 made one chain of trie nodes per value, as long as the
-  ;; value's depth, so a linked structure N deep allocated N^2 nodes: 769 MB at
-  ;; 2000.  900 levels, under the reference depth limit, now cost well under 4 MB.
   (let ((registry (registry-with '(chain (or null (tuple integer chain))))))
     (testing "a chain 900 nodes deep is checked within a second"
       (ok (equal '(:returned t)
@@ -193,8 +188,6 @@ than left to hang the suite."
         (ok (not (validp 'chain value :registry registry)))))))
 
 (deftest atoms-reached-through-a-name-cost-no-bookkeeping
-  ;; Interning the position of every reference visit, atoms included, made a
-  ;; list of a million digits under a named spec allocate 300 MB.
   (let ((registry (registry-with '(digit (range integer 0 9))))
         (value (make-list 200000 :initial-element 5)))
     (ok (< (bytes-allocated-by
@@ -324,8 +317,6 @@ than left to hang the suite."
     value))
 
 (deftest negation-does-not-admit-a-cyclic-value
-  ;; Issue #87: the cut of a cycle landed at a different depth through an alias,
-  ;; and a NOT flipped the cut, so an alias disagreed with its own target.
   (let ((registry (registry-with '(negated (not (list-of negated)))
                                  '(negated-alias negated))))
     (testing "the target and its alias agree, and neither admits the cyclic value"

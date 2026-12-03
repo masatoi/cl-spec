@@ -47,8 +47,7 @@
                 #:definition-state-constraints)
   (:import-from #:cl-spec/src/property-runner
                 #:observation-data)
-  (:import-from #:cl-spec/specs
-                #:register-specifications)
+  (:import-from #:cl-spec/src/backends/check-it)
   (:import-from #:cl-spec/src/instrument
                 #:instrument-function #:instrumented-function-p
                 #:unsupported-instrumentation-target
@@ -1591,68 +1590,46 @@ isolated here; the producer API and its public contract stay portable."
         (make-instance class))
     (error () nil)))
 
-(deftest an-anonymous-class-capture-does-not-leak-its-class-object
+(defun run-anonymous-class-capture ()
+  "Return the trial result and capture record for an anonymous class instance."
   (with-fresh-registry
     (with-live-generator (g12-args)
       (let ((instance (make-anonymous-class-instance)))
-        (if (null instance)
-            (testing "anonymous-class construction unsupported; producer is unaffected"
-              (ok t))
-            (with-capture-contract (g12-target g12-args (anonymous instance))
-              (reset-counters)
-              (let* ((result (run-scenario :name 'g12-target :scenario :correct))
-                     (state (observation-state result))
-                     (record (capture-record 'anonymous (capture-records state)))
-                     (type (getf record :type)))
-                (testing "the anonymous instance is unavailable and claims no value"
-                  (ok (eq :unavailable (getf record :availability)))
-                  (ok (eq :opaque-value (getf record :reason)))
-                  (ok (not (record-key-present-p record :value))))
-                (testing "the diagnostic type is ordinary data naming the metaclass"
-                  (ok (not (typep type 'class)))
-                  (ok (or (symbolp type)
-                          (and (eq :anonymous-class (getf type :kind))
-                               (symbolp (getf type :metaclass))))))
-                (testing "no live class object reaches the record or the result"
-                  (ok (not (live-class-object-reachable-p record)))
-                  (ok (not (live-class-object-reachable-p state)))
-                  (ok (not (live-class-object-reachable-p (result-data result)))))
-                (testing "OBSERVATION-DATA and RESULT-DATA preserve the record"
-                  (let ((projected (observation-data (failing-evidence result)))
-                        (public (result-data result)))
-                    (ok (equal record
-                               (capture-record
-                                'anonymous
-                                (capture-records (getf projected :state)))))
-                    (ok (equal record
-                               (capture-record
-                                'anonymous
-                                (capture-records
-                                 (getf (getf public :failure) :state)))))))
-                (testing "the produced record satisfies the public self-spec"
-                  (register-specifications)
-                  (ok (cl-spec:validp
-                       (cl-spec:find-spec
-                        'cl-spec/specs::capture-value-record-data)
-                       record))))))))))
+        (when instance
+          (with-capture-contract (g12-target g12-args (anonymous instance))
+            (reset-counters)
+            (let ((result (run-scenario :name 'g12-target :scenario :correct)))
+              (values result
+                      (capture-record 'anonymous
+                                      (capture-records (observation-state result)))))))))))
 
-(deftest every-produced-capture-record-satisfies-the-public-self-spec
-  (with-fresh-registry
-    (with-live-generator (g13-args)
-      (with-capture-contract (g13-target g13-args
-                            (integer-value 100)
-                            (nil-value nil)
-                            (list-value (list 1 2 3))
-                            (box (make-instance 'opaque-box)))
-        (reset-counters)
-        (let* ((result (run-scenario :name 'g13-target :scenario :correct))
-               (records (capture-records (observation-state result))))
-          (register-specifications)
-          (let ((spec (cl-spec:find-spec
-                       'cl-spec/specs::capture-value-record-data)))
-            (testing "collected and unavailable producer records all validate"
-              (ok (= 4 (length records)))
-              (ok (every (lambda (record) (cl-spec:validp spec record)) records))
-              (ok (equal '(:collected :collected :collected :unavailable)
-                         (mapcar (lambda (record) (getf record :availability))
-                                 records))))))))))
+(deftest an-anonymous-class-capture-does-not-leak-its-class-object
+  (multiple-value-bind (result record) (run-anonymous-class-capture)
+    (if (null result)
+        (testing "anonymous-class construction unsupported; producer is unaffected"
+          (ok t))
+        (let ((state (observation-state result))
+              (type (getf record :type)))
+          (testing "the anonymous instance is unavailable and claims no value"
+            (ok (eq :unavailable (getf record :availability)))
+            (ok (eq :opaque-value (getf record :reason)))
+            (ok (not (record-key-present-p record :value))))
+          (testing "the diagnostic type is ordinary data naming the metaclass"
+            (ok (not (typep type 'class)))
+            (ok (or (symbolp type)
+                    (and (eq :anonymous-class (getf type :kind))
+                         (symbolp (getf type :metaclass))))))
+          (testing "no live class object reaches the record or the result"
+            (ok (not (live-class-object-reachable-p record)))
+            (ok (not (live-class-object-reachable-p state)))
+            (ok (not (live-class-object-reachable-p (result-data result)))))
+          (testing "OBSERVATION-DATA and RESULT-DATA preserve the record"
+            (let ((projected (observation-data (failing-evidence result)))
+                  (public (result-data result)))
+              (ok (equal record
+                         (capture-record 'anonymous
+                                         (capture-records (getf projected :state)))))
+              (ok (equal record
+                         (capture-record 'anonymous
+                                         (capture-records
+                                          (getf (getf public :failure) :state)))))))))))

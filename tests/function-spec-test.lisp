@@ -173,16 +173,6 @@ instead turned a claim that is false for every input into a tautology.")
     (ok (typep (make-instance 'function-spec :name 'transfer) 'function-spec))))
 
 (deftest function-spec-invariants-survive-every-construction-path
-  ;; MAKE-INSTANCE is not the only standard way to fill these slots.  With the
-  ;; checks in INITIALIZE-INSTANCE only, these two paths put back exactly the
-  ;; states the checks exist to refuse: an un-normalized argument spec, which
-  ;; reaches the generator as a bare symbol, and :PRECONDITIONS with no
-  ;; predicate to run.
-  ;;
-  ;; Each case gets its own contract.  A refused REINITIALIZE-INSTANCE has
-  ;; already written the slots by the time the :AFTER method runs, so the
-  ;; object is left holding what was refused -- standard CLOS, and the reason
-  ;; the caller must discard it rather than reuse it.
   (testing "REINITIALIZE-INSTANCE is checked like MAKE-INSTANCE"
     (let ((contract (make-instance 'function-spec
                                    :name 'half
@@ -204,12 +194,8 @@ instead turned a claim that is false for every input into a tautology.")
 
 (deftest function-spec-refused-edit-leaves-the-contract-as-it-was
   (testing "a refused REINITIALIZE-INSTANCE does not write what it refused"
-    ;; The :AFTER method validated after the standard method had already
-    ;; written the slots, so catching the refusal left the object holding
-    ;; exactly the state the check exists to refuse.  Discarding it is not
-    ;; open to the caller: REGISTER-FUNCTION-SPEC stores the object by
-    ;; identity, so the registry, FIND-FUNCTION-SPEC, FUNCTION-SPEC-DATA and
-    ;; CHECK-FUNCTION are all aliased to the poisoned instance.
+    ;; The registry stores the contract by identity, so a refused edit must
+    ;; preserve the shared object's definition.
     (let ((*registry* (make-hash-table-registry)))
       (defspec small-integer (range integer -100 100))
       (defspec-function demo-halve
@@ -355,10 +341,6 @@ instead turned a claim that is false for every input into a tautology.")
                                   (:pre (integerp result))))
                  'invalid-function-spec-form)))
   (testing "a lambda list keyword in the parameter position is refused too"
-    ;; The bare-symbol spelling above was refused; this one was not, and the
-    ;; keyword became the parameter's NAME.  The contract registered with
-    ;; parameters (X &OPTIONAL) and CHECK-FUNCTION reported :PASSED over 25
-    ;; trials for a signature nothing had checked.
     (ok (signals (macroexpand-1 '(defspec-function f
                                   (:args (a integer) (&optional integer))))
                  'invalid-function-spec-form))
@@ -366,10 +348,6 @@ instead turned a claim that is false for every input into a tautology.")
                                   (:args (a integer) (&rest integer))))
                  'invalid-function-spec-form)))
   (testing "a parameter that cannot be bound is refused"
-    ;; Both of these were emitted into a lambda list the expander knew was
-    ;; illegal, and the author was handed an SBCL error about a form they
-    ;; never wrote: (LAMBDA (RESULT RESULT) ...) for the first, and "T names a
-    ;; defined constant" for the second.
     (ok (signals (macroexpand-1 '(defspec-function f
                                   (:args (result integer))
                                   (:post (> result 0))))
@@ -377,8 +355,6 @@ instead turned a claim that is false for every input into a tautology.")
     (ok (signals (macroexpand-1 '(defspec-function f (:args (t integer))))
                  'invalid-function-spec-form)))
   (testing "a dotted clause is refused rather than escaping the parser"
-    ;; (:args . x) gave a bare TYPE-ERROR out of DOLIST, and (:pre . y)
-    ;; expanded into (AND . Y), which is not a form at all.
     (ok (signals (macroexpand-1 '(defspec-function f (:args . a)))
                  'invalid-function-spec-form))
     (ok (signals (macroexpand-1 '(defspec-function f (:args (a integer)) (:pre . b)))
@@ -428,9 +404,6 @@ instead turned a claim that is false for every input into a tautology.")
         (:post (typep result 'cl-spec/tests/function-spec-test/stash:result)))
       (ok (find-function-spec 'demo-halve))))
   (testing "a parameter the contract itself named RESULT is usable in :PRE"
-    ;; :PRE was checked for the name without consulting the parameter list, so
-    ;; a precondition about a parameter called RESULT was refused with a
-    ;; sentence about the return value that the form does not do.
     (let ((*registry* (make-hash-table-registry)))
       (defspec small-integer (range integer -100 100))
       (defspec-function demo-format-result
@@ -637,11 +610,6 @@ DEMO-CLAMP-SWAPPED has."
 
 (deftest check-function-stops-counting-rejections-when-the-trial-loop-ends
   (testing "an erroring contract never reports more rejections than trials"
-    ;; A signalled condition ends the trial loop, but it leaves the counter
-    ;; running: everything the backend does afterwards is shrinking, and every
-    ;; shrink candidate :PRE refuses was being counted as a rejected trial.
-    ;; REJECTED then exceeds TRIALS and the call count it implies -- TRIALS
-    ;; minus REJECTED -- comes out negative.
     (let ((*registry* (make-hash-table-registry)))
       (defspec wide-integer (range integer -500 500))
       (defspec-function demo-always-signals
@@ -659,10 +627,6 @@ DEMO-CLAMP-SWAPPED has."
 
 (deftest check-function-refuses-a-trial-count-that-runs-nothing
   (testing "a negative TRIALS is refused rather than reported as verified"
-    ;; The backend's trial loop simply does not run for a negative count and
-    ;; reports :PASSED with that count.  EXECUTED then came out negative rather
-    ;; than zero, so the vacuous-run guard did not fire and the contract was
-    ;; reported verified without the function ever being called.
     (with-clamp-contract (demo-clamp)
       (ok (handler-case (progn (check-function 'demo-clamp :trials -5) nil)
             (type-error () t)))
@@ -698,9 +662,6 @@ DEMO-CLAMP-SWAPPED has."
   (testing "a run that signals and a run that returns badly stay consistent"
     ;; Both functions break the same contract in the two ways CHECK-FUNCTION
     ;; distinguishes, and shrinking towards zero crosses from one to the other.
-    ;; Before, one reported :ERROR with a condition from an input the reported
-    ;; counterexample does not signal on, and the other reported :FAILED with
-    ;; :CONDITION as the broken half and no condition to look at.
     (flet ((bounded-violation-p (target)
              (lambda (arguments)
                (handler-case
@@ -727,15 +688,6 @@ DEMO-CLAMP-SWAPPED has."
 
 (deftest check-function-does-not-blame-the-function-for-a-broken-contract
   (testing "a contract that cannot be evaluated signals, rather than reporting a failure"
-    ;; The re-verification wrapped the target call, the :PRE and :POST
-    ;; predicates and the :RETURNS check in one handler, and turned any
-    ;; condition into "the function signalled".  A contract naming a predicate
-    ;; that does not exist came back as :ERROR / :CONDITION with a shrunk
-    ;; counterexample of (VALUE 0) -- for a function correct on 0, in a run
-    ;; where every input produced the identical error, so the minimal
-    ;; counterexample was noise.  SRC/EXPLAIN.LISP already re-signals authoring
-    ;; bugs on purpose, so the reader is pointed at the broken spec rather than
-    ;; told the value is bad; this now agrees with it.
     (let ((*registry* (make-hash-table-registry)))
       (defspec small-integer (range integer -100 100))
       (defspec-function demo-identity
@@ -765,11 +717,6 @@ DEMO-CLAMP-SWAPPED has."
 
 (deftest check-function-gives-the-same-verdict-for-the-same-seed
   (testing "the verdict is decided under the seed, not after it"
-    ;; The re-run that decides the status happens after RUN-PROPERTY has
-    ;; returned, outside the *RANDOM-STATE* binding the seed installs.  For a
-    ;; target that reads mutable state, ten identical calls at one seed gave
-    ;; :ERROR seven times and :FAILED three -- the same counterexample and the
-    ;; same shrunk value each time, and a different verdict.
     (let ((*registry* (make-hash-table-registry)))
       (defspec small-integer (range integer -100 100))
       (defspec-function demo-coin
@@ -821,8 +768,6 @@ DEMO-CLAMP-SWAPPED has."
   (testing "and the result itself is accepted where the seed goes"
     ;; FUNCTION-CHECK-RESULT is advertised as a PROPERTY-RESULT so one reader
     ;; set covers both, and REPLAY-PROPERTY takes a result in place of a seed.
-    ;; Digging the integer out of the result was the only spelling that worked
-    ;; here.
     (with-clamp-contract (demo-clamp-swapped)
       (let* ((first-run (check-function 'demo-clamp-swapped :trials 200))
              (second-run (check-function 'demo-clamp-swapped :trials 200
@@ -832,9 +777,6 @@ DEMO-CLAMP-SWAPPED has."
   (testing "the result carries its budget, so replaying it replays the run"
     ;; REPLAY-PROPERTY reuses the seed and the profile, because the profile is
     ;; what fixes the trial count and TRIALS records only where the run
-    ;; stopped.  Digging out the seed alone reset the budget to the backend
-    ;; default, so a run of 2 trials replayed as a run of 100 -- same seed,
-    ;; opposite verdict, and nothing on either result saying why.
     (with-clamp-contract (demo-clamp-swapped)
       (let* ((first-run (check-function 'demo-clamp-swapped :trials 7))
              (replay (check-function 'demo-clamp-swapped :seed first-run)))
@@ -846,9 +788,6 @@ DEMO-CLAMP-SWAPPED has."
         (ok (equal (property-result-counterexample first-run)
                    (property-result-counterexample replay))))))
   (testing "a seed that cannot be honoured is refused, not passed on"
-    ;; An unusable seed reached SEED->RANDOM-STATE and leaked a condition
-    ;; naming an internal symbol; TRIALS was already guarded here and SEED was
-    ;; not.
     (with-clamp-contract (demo-clamp)
       (ok (handler-case (progn (check-function 'demo-clamp :trials 5 :seed -1) nil)
             (type-error () t)))
@@ -865,12 +804,6 @@ which is what makes it a probe for size leaking between nested runs."
 
 (deftest check-function-generates-the-same-inputs-inside-another-run
   (testing "a check nested in a property run generates what it would alone"
-    ;; The backend seeds CHECK-IT:*SIZE* from its own ambient value, raising
-    ;; rather than setting it, so a run inside another inherited the outer
-    ;; run's size.  Generation stopped being a function of the contract, the
-    ;; seed and the backend: the same call reported :FAILED nested and :PASSED
-    ;; standalone, and replaying the nested result reported :PASSED -- the
-    ;; documented replay contradicting the result it was handed (§72.3).
     (let ((*registry* (make-hash-table-registry))
           (nested nil))
       (defspec small-integer (range integer -100 100))
@@ -898,11 +831,6 @@ towards zero walks into the first."
 
 (deftest check-function-does-not-swap-one-failure-for-another-while-shrinking
   (testing "the shrunk counterexample fails the way the run's own failure did"
-    ;; The backend counts a signalled condition as \"still fails\" while
-    ;; shrinking, so the shrinker walks from a :RETURNS violation into an
-    ;; unrelated exception.  The run's finding was a return-spec violation at
-    ;; -10; it was reported as :ERROR / :CONDITION with a condition that -10
-    ;; does not produce.  §72.4 forbids exactly that substitution.
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-explodes-near-zero
         (:args (value integer))
@@ -930,11 +858,7 @@ counterexample."
 
 (deftest check-function-keeps-the-finding-when-the-target-signals-structurally
   (testing "a target that calls a missing function on one branch is reported"
-    ;; The carve-out for UNDEFINED-FUNCTION and PROGRAM-ERROR belongs to the
-    ;; contract's own evaluation.  Applied to the target call as well, it made
-    ;; CHECK-FUNCTION signal rather than return: the counterexample, the seed
-    ;; and the status all went with it, for a bug the backend had already
-    ;; found and shrunk.
+    ;; Target errors are recorded with the trial evidence.
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-calls-a-missing-helper
         (:args (value (range integer 0 1000)))
@@ -956,8 +880,6 @@ different clause of the same contract than the trial the run found."
   (testing "a shrunk value that breaks another clause of the same contract is kept"
     ;; CLASSIFY-FUNCTION-FAILURE tests :RETURNS before :POST, so a candidate that
     ;; breaks both is classified :RETURN-SPEC while the trial broke :POST alone.
-    ;; Comparing the two by keyword discarded the reduction and reported no
-    ;; shrunk counterexample for a run that had one (§73.4 #3).
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-clause-crossing
         (:args (value (range integer 20 30)))
@@ -994,9 +916,6 @@ the one shrinking walks into; the condition's type can."
 
 (deftest check-function-compares-a-condition-by-its-type-not-its-keyword
   (testing "the reported condition is the one the reported counterexample raises"
-    ;; Every candidate is :CONDITION, so (EQ SHRUNK-REASON REASON) accepted the
-    ;; shrinker's unrelated exception and put it forward as the run's finding
-    ;; (§73.4 #2).  Two conditions are compared on their type now.
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-signal-varies
         (:args (value (range integer 20 60)))
@@ -1023,10 +942,6 @@ the one shrinking walks into; the condition's type can."
 
 (deftest check-function-distinguishes-a-discarded-shrink-from-no-shrink
   (testing "a contract with nothing to shrink reports :NONE rather than a discard"
-    ;; SHRUNK-COUNTEREXAMPLE is NIL here and in the test above, and the two mean
-    ;; opposite things: this contract has no argument to reduce, that one had a
-    ;; candidate the checker refused.  §73.4 #4 is that the slot could not say
-    ;; which of the two had happened.
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-zero-argument-contract
         (:returns integer))
@@ -1149,10 +1064,7 @@ legitimate however far the shrinker moves."
 
 (deftest check-function-keeps-a-reduction-that-fails-an-or-the-same-way
   (testing "an OR's branch errors are compared without the values in them"
-    ;; An OR reports each branch's own errors under :BRANCHES, and a shape that
-    ;; walked only :ERRORS left every branch's :ACTUAL in the signature.  Two
-    ;; inputs that fail the same branches then looked like two different
-    ;; findings and the reduction was thrown away (PR review).
+    ;; The failure signature follows OR's :BRANCHES and omits their observed values.
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-fails-both-branches-of-or
         (:args (value (range integer 0 10)))
@@ -1194,8 +1106,6 @@ is the value's length rather than the spec's."
 
 (deftest check-function-keeps-a-reduction-that-misses-the-same-clause
   (testing "a tuple's ACTUAL length does not make two identical failures differ"
-    ;; The wrong-length datum carries the value's length, so a shape that kept it
-    ;; rejected every candidate for the same arity violation (PR review).
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-list-longer-than-its-tuple
         (:args (n (range integer 1 4)))
@@ -1221,8 +1131,6 @@ is the value's length rather than the spec's."
             (ok (property-result-shrunk-counterexample result))
             (ok (eq :used (function-check-result-shrunk-outcome result))))))))
   (testing "nor does a condition report that embeds the value"
-    ;; :CONDITION-REPORT is the predicate's own text, and a predicate that quotes
-    ;; the value made every candidate look like a different failure.
     (let ((*registry* (make-hash-table-registry)))
       (defspec-function demo-returns-its-argument
         (:args (value (range integer 0 20)))
@@ -1250,11 +1158,6 @@ macro expansions would need the lint exemption that file carries."
 
 (deftest a-custom-generator-survives-shrinking
   (testing "a failing contract over a custom generator returns a result"
-    ;; The draw was built from a MAPPED-GENERATOR over a constant, and check-it's
-    ;; shrink method reads its sub-generators' cached values -- a constant is not a
-    ;; generator, so every FAILING run signalled NO-APPLICABLE-METHOD-ERROR instead
-    ;; of reporting the failure.  A sample and a passing run never shrink, which is
-    ;; why the first test for this feature missed it (PR review).
     (let ((*registry* (make-hash-table-registry)))
       (install-always-one *registry*)
       (register-function-spec
@@ -1270,7 +1173,6 @@ macro expansions would need the lint exemption that file carries."
                                 (property-result-counterexample result)
                                 by #'cddr collect value)))))))
   (testing "and a failing property over one returns a result too"
-    ;; RUN-PROPERTIES is a bare MAPCAR, so one such property aborted a whole batch.
     (let ((*registry* (make-hash-table-registry)))
       (install-always-one *registry*)
       (register-property

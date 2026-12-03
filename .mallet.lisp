@@ -1,11 +1,7 @@
 ;;;; .mallet.lisp
 ;;;;
-;;;; Some test files evaluate DSL macro expansions on purpose, at the top
-;;;; level or through EVAL: the framework's contract is that expansion
-;;;; succeeds and running it either signals NOT-IMPLEMENTED (skeleton stubs)
-;;;; or produces a real, registered spec/property/generator (implemented
-;;;; behaviour) -- MACROEXPAND-1 alone cannot show either half.  The rule
-;;;; stays on everywhere else.
+;;;; The test suites listed below execute DSL macro expansions to exercise
+;;;; registration and validation at runtime.
 
 (:mallet-config
  (:extends :default)
@@ -13,4 +9,7 @@
               "tests/property-runner-test.lisp"
               "tests/introspection-test.lisp"
               "tests/self-properties-test.lisp")
-   (:disable :no-eval)))
+   (:disable :no-eval))
+ ;; The declaration namespace is shared by the files under specs/.
+ (:for-paths ("specs/package.lisp")
+   (:disable :unused-imported-symbols)))

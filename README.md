@@ -140,9 +140,9 @@ to run every demo:
 
 ## cl-spec's own executable specifications
 
-Load the optional specification bundle to register contracts for public functions and semantic Properties. The definitions live in
-[`specs.lisp`](specs.lisp) with fixtures in
-[`self-spec-fixtures.lisp`](self-spec-fixtures.lisp), independently of Rove, and
+Load the optional specification bundle to register contracts for public functions and semantic Properties. The definitions live under
+[`specs/`](specs/), with [`specs.lisp`](specs.lisp) as the registration entry point and fixtures in
+[`specs/fixtures/`](specs/fixtures/), independently of Rove, and
 are discoverable through the same structured APIs used by cl-mcp:
 
 ```lisp

@@ -82,12 +82,7 @@
         (ok (every (lambda (value) (validp spec value)) (draws-for form)))))))
 
 (deftest bounded-collection-elements-stay-in-range
-  ;; A bare (list-of integer) never exercises BOUNDED-GENERATOR's clamping
-  ;; work, because unbounded integers already draw from the full [-*size*,
-  ;; *size*] window. A bounded element does: LIST-OF-SPEC and VECTOR-OF-SPEC
-  ;; used to defer the element generator into a closure that only ran at
-  ;; generate time, after *REQUIRED-SIZE*'s binding was gone, so the element's
-  ;; range never reached CHECK-IT:*SIZE* and got clamped away.
+  ;; A bounded element range exercises size planning inside a collection.
   (testing "every element of a LIST-OF a bounded range stays inside that range"
     (ok (every (lambda (list) (every (lambda (value) (<= 20 value 100)) list))
                (draws-for '(list-of (range integer 20 100))))))
@@ -124,8 +119,6 @@
                              (sample (normalize-spec-form form) :count count :seed seed))))
 
 (deftest a-large-minimum-length-still-varies-the-length
-  ;; Issue #82: a minimum at or above CHECK-IT:*LIST-SIZE* raised the cap to the
-  ;; minimum itself, so every value had exactly the minimum length.
   (testing "a list whose minimum exceeds the list size draws several lengths"
     (let ((lengths (distinct-sizes '(list-of integer :min-length 25 :max-length 40) #'length)))
       (ok (every (lambda (length) (<= 25 length 40)) lengths))
@@ -165,11 +158,6 @@
     (ok (= 10 check-it:*size*))))
 
 (deftest a-straddling-real-range-draws-from-both-halves
-  ;; REAL-RANGE-GENERATOR shifts a finite/finite real range to start at zero
-  ;; before handing it to check-it, to work around a bug in check-it's
-  ;; REAL-GENERATOR-FUNCTION (see the docstring).  BOUNDED-GENERATOR has to
-  ;; size *REQUIRED-SIZE* for that shifted, wider interval or the upper half
-  ;; of a range straddling zero never gets drawn.
   (let ((values (draws-for '(range real -10 10) :count 200)))
     (testing "every value stays inside the declared range"
       (ok (every (lambda (value) (<= -10 value 10)) values)))
@@ -183,10 +171,6 @@
     (ok (every (lambda (value) (= value 5)) (draws-for '(range real 5 5))))))
 
 (deftest one-sided-real-ranges-far-from-zero-generate-inside-themselves
-  ;; Issue #60: check-it's one-sided REAL-GENERATOR draws from
-  ;; [min(|bound|, *SIZE*), *SIZE*), and *REQUIRED-SIZE* raises *SIZE* to
-  ;; |bound|, so a bound of magnitude >= 10 left a zero-width interval and
-  ;; (RANDOM 0.0) signalled a TYPE-ERROR.
   (dolist (form '((range real 100 *) (range real 10 *) (range real -50 *)
                   (range real * -100) (range real * 10) (range real * 50)))
     (testing (format nil "every draw from ~S satisfies it" form)
@@ -210,8 +194,6 @@
     (error (condition) (type-of condition))))
 
 (deftest real-ranges-beyond-single-float-range-do-not-overflow
-  ;; Issue #76: check-it's REAL-GENERATOR converts *SIZE* to a single-float, so
-  ;; any *SIZE* beyond about 3.4e38 signalled FLOATING-POINT-OVERFLOW.
   (dolist (form '((range real 1d39 *) (range real * -1d39) (range real 0 1d39)
                   (range real -1d300 1d300) (range real 1d307 *)))
     (testing (format nil "every draw from ~S satisfies it" form)
@@ -254,9 +236,6 @@
              (every (lambda (x) (<= lower x upper)) values)))))
 
 (deftest real-ranges-near-the-double-float-limit-cover-their-domain
-  ;; The overflow guard limited every step to MOST-POSITIVE-DOUBLE-FLOAT - |ORIGIN|,
-  ;; even a step towards zero that cannot overflow, so a range starting near
-  ;; -1.8e308 never drew most of itself and a property over it passed falsely.
   (flet ((draws (form)
            (sample (normalize-spec-form form) :count 400 :seed 2026)))
     (testing "(range real -1d308 5d307) draws non-negative values"
@@ -278,7 +257,6 @@
   n)
 
 (deftest one-sided-integer-ranges-draw-more-than-their-bound
-  ;; Issue #77: the bound raised *SIZE* to |N|, so check-it drew from [N, N].
   (dolist (form '((range integer 50 *) (range integer * -50) (range integer 5 *)
                   (range integer 1000000 *)))
     (testing (format nil "~S yields many distinct values inside itself" form)
@@ -309,7 +287,6 @@
       (ok (< 10 (length *one-sided-arguments*))))))
 
 (deftest an-infinite-bound-on-an-integer-range-is-an-open-bound
-  ;; Issue #86: CEILING of an infinite float signalled a raw SIMPLE-ERROR.
   (let ((plus sb-ext:double-float-positive-infinity)
         (minus sb-ext:double-float-negative-infinity))
     (dolist (form (list `(range integer 0 ,plus)
@@ -458,10 +435,6 @@
 
 (deftest a-run-pins-the-whole-generation-environment
   (testing "the same seed generates the same arguments however check-it is tuned"
-    ;; RUN-GENERATED-TEST pinned *SIZE* alone, so an image that had tuned
-    ;; CHECK-IT:*LIST-SIZE* or *BIAS-SENSITIVITY* generated different arguments
-    ;; from the same seed -- and a replay disagreeing with the result it was
-    ;; handed is what §72.3 forbids (§73.4 #7).
     (let ((cl-spec/src/registry:*registry* (make-hash-table-registry)))
       (defspec small-list (list-of (range integer 0 100)))
       (defspec-function demo-returns-one
@@ -480,9 +453,6 @@
 
 (deftest sample-uses-the-generation-environment-a-run-uses
   (testing "an ambient CHECK-IT:*SIZE* does not reach SAMPLE"
-    ;; GENERATE-VALUE read *SIZE* from whatever was ambient and only raised it to
-    ;; the generator's own requirement, so a SAMPLE taken in a tuned image showed
-    ;; a distribution no run draws (§73.4 #6).  It binds what a run binds now.
     (let ((cl-spec/src/registry:*registry* (make-hash-table-registry)))
       (defspec wide-integer (type integer))
       (let ((at-default (sample 'wide-integer :count 20 :seed 11))

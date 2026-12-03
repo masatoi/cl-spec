@@ -373,8 +373,8 @@ returns the last one even when the callback rejected it."))
 
 (deftest unique-wide-ranges-bind-the-collection-size-sparsely
   (testing "a range too wide to materialize does not widen the collection length"
-    ;; Kept at 100000 rather than a billion so that the pre-fix path, which used
-    ;; the width as the generation size, stays bounded while it fails this test.
+    ;; Bound the range so the test stays tractable even if a draw uses its width
+    ;; as the collection size.
     (let* ((spec (normalize-spec-form
                   '(list-of (range integer 0 100000) :min-length 2 :unique t)))
            (compiled (cl-spec:generator-for spec)))

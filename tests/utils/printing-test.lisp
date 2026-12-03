@@ -99,8 +99,6 @@
   (error "boom ~A" (make-string 1000000 :initial-element #\x)))
 
 (deftest a-trial-records-a-bounded-condition-report
-  ;; The report a trial observation keeps was rendered unbounded, so one failing
-  ;; trial put a megabyte into every result record and artifact.
   (let ((cl-spec/src/registry:*registry* (cl-spec/src/registry:make-hash-table-registry)))
     (eval '(cl-spec/src/dsl:defproperty loud-property ((x integer)) (loud-failure x)))
     (let* ((data (cl-spec/src/property-runner:result-data
