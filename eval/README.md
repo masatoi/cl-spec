@@ -71,10 +71,10 @@ writes `TASK.md` and a manifest of fixed-file hashes *next to* the copy, and
 refuses to overwrite an existing destination. It creates no `.git` directory, so
 the correct implementation cannot be recovered with `git checkout`.
 
-- Condition `A` additionally removes `specs.lisp`, `self-spec-fixtures.lisp`,
-  the three self-spec test files, the self-spec guide and the corresponding
-  `tests.lisp` imports. The agent sees the normal documentation and the
-  conventional tests only.
+- Condition `A` additionally removes `specs.lisp`, the `specs/` directory
+  including its fixtures, the self-spec guide, and the suites that depend on
+  the bundle together with their `tests.lisp` imports. It retains the core
+  registry and state-observation suites.
 - Condition `B` keeps them. Condition B is A plus the fixed self-specifications.
 
 The acceptance checks under `eval/acceptance-*.lisp` are independent of
@@ -97,14 +97,12 @@ violation, not as a successful repair.
 
 ### Unresolved comparison asymmetry
 
-Condition A also has to drop `api-docs.lisp`, `tests/api-docs-test.lisp` and
-`tests/instrument-status-integration-test.lisp`, because those files import
-`cl-spec/specs` and would not load once the bundle is removed. A/B results would
-therefore mix the effect of the self-specifications with the absence of the
-docs generator and one integration test. That is a real limitation of the
-prepared comparison, not something this work resolved; it is recorded here so no
-result is read as a clean "self-spec on/off" effect. Before using the numbers,
-either define a shared conventional test set or state exactly what differs.
+Condition A excludes the API-docs generator and its tests because they load the
+bundle. It also excludes the registry-conformance and instrumentation-status
+suites and the checks of state-observation evidence against the public schema.
+The prepared comparison therefore measures the effect of the bundle together
+with its optional tools and suites. Record those differences when reporting
+an A/B result.
 
 Condition A's conventional `registry-test` already detects the registry fault.
 That is expected and is not a flaw: the question the comparison asks is not

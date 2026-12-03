@@ -67,6 +67,11 @@ in cl-mcp, not here.
 re-exports the public API under the nickname `cl-spec` and contains no logic.
 Tests mirror the sources in `tests/` as `*-test.lisp` and **must** be listed in
 `tests.lisp` — an unlisted suite never runs.
+Executable self-specifications mirror the relevant sources in `specs/`, for
+example `specs/registry.lisp` and `specs/validator.lisp`. The entry point in
+`specs.lisp` controls registration order. Module packages provide the inferred
+ASDF dependencies and registration functions. Declaration bodies use the shared
+`cl-spec/specs` namespace so registered names retain their symbol identity.
 
 Systems beside the core are `cl-spec/check-it` (generation and shrinking),
 `cl-spec/instrument` (runtime contract wrappers), `cl-spec/specs` (executable
@@ -123,15 +128,19 @@ Write Rove tests before implementations. Name suites after the unit under test.
 Remaining stubs are tested by asserting they signal `not-implemented` with the
 right operator; replace those assertions with behavioural tests as each module
 is implemented. Executable public API contracts and semantic laws (specification
-§68.1) live in `specs.lisp` with fixtures in `self-spec-fixtures.lisp` and
-`self-generation-fixtures.lisp`, loaded through `cl-spec/specs` and checked by
+§68.1) live in `specs/` with scenarios and generation fixtures in
+`specs/fixtures/`, loaded through `cl-spec/specs` and checked by
 `tests/self-specs-test.lisp`. Extend these when adding covered APIs.
 `tests/self-properties-test.lisp` additionally checks generation and replay
 through `run-property` itself.
 `tests/self-api-contracts-test.lisp` keeps the declared contract/property lists,
-the execution set and the registry listings in agreement, and checks the named
-`validate` cases, the registry write scenarios and the projection negative data
-with hand-written expectations. New test files must be listed in `tests.lisp`.
+the execution set and the registry listings in agreement and checks validation
+cases and projection records against hand-written expectations. The registry
+contract tests in `tests/self-specs/registry-test.lisp` share
+`specs/fixtures/registry.lisp` with the registry self-specification.
+The state-observation schema checks live in `tests/self-specs/state-observation-test.lisp`.
+The conventional suite in `tests/state-observation-test.lisp` runs without the bundle.
+New test files must be listed in `tests.lisp`.
 The fault-injection and repair-comparison tasks are separate from the suite and
 live in `eval/`; they never run during a normal `cl-spec` load or test run.
 

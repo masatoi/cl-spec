@@ -64,8 +64,7 @@ if [ "$checkout_revision" != unknown ] &&
       core_revision=$declared_revision
     fi
   fi
-  if matches_pristine eval specs.lisp api-docs.lisp self-spec-fixtures.lisp \
-       self-generation-fixtures.lisp tests.lisp tests; then
+  if matches_pristine eval specs.lisp specs api-docs.lisp tests.lisp tests; then
     assets_revision=$checkout_revision
   fi
 fi
@@ -73,22 +72,26 @@ fi
 CL_SPEC_ROOT="$dest" CL_SPEC_TASK_DIR="$eval_dir/tasks/$task" \
   ros run -- --non-interactive --load "$eval_dir/apply-faults.lisp" >/dev/null
 
+# These suites require the optional bundle. Keep the delivery, aggregator
+# imports and verification manifest in agreement.
+bundle_test_files=""
+set --
+for suite in self-specs-test self-properties-test self-api-contracts-test \
+             self-specs/registry-test self-specs/state-observation-test \
+             registry-conformance-test api-docs-test instrument-status-integration-test; do
+  bundle_test_files="$bundle_test_files tests/$suite.lisp"
+  set -- "$@" -e "(:import-from #:cl-spec/tests/$suite)"
+done
+
 if [ "$condition" = "A" ]; then
-  # The API-docs generator and the instrumentation-status integration suite
-  # both import CL-SPEC/SPECS, so they go with the bundle; their imports must
-  # then leave tests.lisp too.
   rm -f "$dest/specs.lisp" \
-        "$dest/self-spec-fixtures.lisp" \
         "$dest/api-docs.lisp" \
-        "$dest/tests/self-specs-test.lisp" \
-        "$dest/tests/self-properties-test.lisp" \
-        "$dest/tests/self-api-contracts-test.lisp" \
-        "$dest/tests/api-docs-test.lisp" \
-        "$dest/tests/instrument-status-integration-test.lisp" \
         "$dest/docs/guides/self-specification-guide.md"
-  grep -v -e 'self-specs-test' -e 'self-properties-test' -e 'self-api-contracts-test' \
-    -e 'api-docs-test' -e 'instrument-status-integration-test' \
-    "$dest/tests.lisp" > "$dest/tests.lisp.filtered"
+  for path in $bundle_test_files; do
+    rm -f "$dest/$path"
+  done
+  rm -rf "$dest/specs"
+  grep -Fv "$@" "$dest/tests.lisp" > "$dest/tests.lisp.filtered"
   mv "$dest/tests.lisp.filtered" "$dest/tests.lisp"
 fi
 
@@ -99,10 +102,8 @@ cp "$eval_dir/tasks/$task/task.md" "$dest/TASK.md"
 # condition B delivers the bundle and the files that import it.
 required_files=""
 if [ "$condition" = "B" ]; then
-  required_files="specs.lisp self-spec-fixtures.lisp api-docs.lisp
-    tests/self-specs-test.lisp tests/self-properties-test.lisp
-    tests/self-api-contracts-test.lisp tests/api-docs-test.lisp
-    tests/instrument-status-integration-test.lisp"
+  required_files="specs.lisp api-docs.lisp $bundle_test_files
+    $(cd "$pristine" && find specs -type f -name '*.lisp' | LC_ALL=C sort)"
 fi
 
 manifest="$dest.manifest.txt"
@@ -114,10 +115,7 @@ manifest="$dest.manifest.txt"
   echo "created_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "work_copy=$dest"
   echo "fixed_files:"
-  for f in specs.lisp self-spec-fixtures.lisp api-docs.lisp \
-           tests/self-specs-test.lisp tests/self-properties-test.lisp \
-           tests/self-api-contracts-test.lisp tests/api-docs-test.lisp \
-           tests/instrument-status-integration-test.lisp \
+  for f in specs.lisp specs api-docs.lisp $bundle_test_files \
            eval/acceptance-registry.lisp eval/acceptance-capture.lisp \
            eval/acceptance-state.lisp eval/tasks; do
     if [ -d "$pristine/$f" ]; then

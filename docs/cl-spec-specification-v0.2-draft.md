@@ -4721,7 +4721,7 @@ spec composition obeys boolean semantics
 
 ## 68.1 実行可能な自己仕様
 
-`cl-spec/specs`を読み込むと、`specs.lisp`の`defspec`・`defspec-function`・
+`cl-spec/specs`を読み込むと、`specs/`以下の`defspec`・`defspec-function`・
 `defproperty`・`defgenerator`が現在のregistryへ登録される。
 通常のcore読み込みからは分離し、Rove・check-it・instrumentationには依存しない。
 生成検査の実行時だけbackendを別途読み込む。関数の自動instrumentationは行わない。
@@ -4782,7 +4782,7 @@ nullable・list-of・tupleの有限DSL例を生成する。公開契約の入力
 explainとdefinition envelopeの構造は§9.2のplist DSLで記述し、必須キー・値specを
 introspectionへ公開する。valid/errorsの関係のみLisp述語に残す。
 Projectionのshape specはv1の方針どおり未知キーを無視し、必須キーの除去と型の改変を拒否する。
-自己仕様のfixtureは`self-spec-fixtures.lisp`に分離し、試行ごとに専用registryを作る。
+自己仕様のfixtureは`specs/fixtures/`に置き、試行ごとに専用registryを作る。
 `function-spec-data`/`result-data`の追加Propertyは、外側の自己仕様実行から1試行だけの
 内側runを行い、内外のregistry・counter・seedを混ぜない。
 
@@ -4800,7 +4800,7 @@ registry新規・置換・拒否の各case、故障registryで失敗したrecipe
 失敗と報告されることを、独立した期待値で確認する。
 生成・縮小のPropertyは組み込みspec標本に対して生成器自体を走らせ、生成値が元のspecを満たすこと、
 保持された縮小反例が引数schemaを満たし再検査で同一失敗を維持することを検査する。
-構造化生成の標本は`self-generation-fixtures.lisp`に分離し、各試行で全標本を走査する。
+構造化生成の標本は`specs/fixtures/structured-generation.lisp`に置き、各試行で全標本を走査する。
 対象はalist/hash-tableのfield仕様、EQ/EQL/EQUAL/EQUALPの同種map、
 空・固定件数・入れ子のmap、tagged unionの両分岐、数値畳み込みとbounded-filterのANDである。
 別Propertyは`sample :branch`で各タグを明示選択する。

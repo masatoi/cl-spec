@@ -17,10 +17,13 @@
   "allowed_change_paths": ["src/introspection.lisp"],
   "fixed_paths": [
     "specs.lisp",
-    "self-spec-fixtures.lisp",
+    "specs/",
     "tests/self-specs-test.lisp",
     "tests/self-properties-test.lisp",
     "tests/self-api-contracts-test.lisp",
+    "tests/self-specs/registry-test.lisp",
+    "tests/self-specs/state-observation-test.lisp",
+    "tests/registry-conformance-test.lisp",
     "eval/"
   ]
 }
