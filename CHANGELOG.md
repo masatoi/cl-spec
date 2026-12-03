@@ -1,5 +1,19 @@
 # Changelog
 
+## v1.1.1
+
+- Use law requirements and state frames to verify cl-spec's registry writes.
+  The executable self-specifications check that property and function-spec
+  registration keeps the registry's indexes consistent and preserves unrelated
+  entries, including when a registration is rejected.
+  [Self-specification guide](docs/guides/self-specification-guide.md) ·
+  [PR #231](https://github.com/masatoi/cl-spec/pull/231)
+- Organize executable specifications, fixtures, and tests by module. The
+  evaluation can run the conventional test suite independently of the
+  executable specifications. Clean up outdated implementation comments.
+  [PR #232](https://github.com/masatoi/cl-spec/pull/232)
+- The ASDF system versions and generated-run provenance report `1.1.1`.
+
 ## v1.1.0
 
 - Register reusable laws, compose named law sets, and declare requirements for
