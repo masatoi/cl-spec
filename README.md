@@ -1510,6 +1510,8 @@ explain:
   — runnable named per-condition Function Spec walkthrough
 - [`docs/guides/state-observation-walkthrough.md`](docs/guides/state-observation-walkthrough.md)
   — runnable capture and post-run state constraint walkthrough
+- [Coalton and cl-spec](docs/guides/coalton-discount.md) for a typed discount
+  function checked with a function contract and a property
 - [`docs/guides/self-specification-guide.md`](docs/guides/self-specification-guide.md)
   — loading, isolating, exploring and running the executable self-specifications,
   and the fault-injection and repair-comparison tasks in [`eval/`](eval/README.md)
