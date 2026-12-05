@@ -127,4 +127,13 @@
     one-shot-check-reuses-the-single-trial-classifier
     one-shot-check-observes-a-named-case-and-state-once
     fixture-reconstruction-is-independent
-    counter-machine-reports-first-dropped-increment))
+    counter-machine-reports-first-dropped-increment
+    suite-preserves-kind-seed-and-result
+    suite-examples-do-not-supply-generated-evidence
+    requirement-check-distinguishes-missing-specification-and-violation
+    requirement-evidence-follows-policy-and-law-revision
+    checkpoint-preserves-values-and-nonlocal-exits
+    #+(and sbcl sb-thread) checkpoint-delivers-expired-clock-and-observes-cleanup
+    custom-shrink-search-honors-identity-and-budget
+    state-frames-report-only-forbidden-changes
+    generated-coverage-counts-only-ordinary-trials))
