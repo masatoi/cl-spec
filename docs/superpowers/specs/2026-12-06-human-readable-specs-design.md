@@ -227,7 +227,9 @@ cl-mcp は `find-symbol` 経由で次を参照している。`spec-data`、
 `:summary`：契約層をひと目で読むためのモード。
 
 - 名前と種別、ドキュメンテーション
-- 引数と各引数の spec（書かれた形のフォーム）
+- 引数と各引数の spec（書かれた形のフォーム）、種別、supplied-p 変数。
+  `&key` / `&allow-other-keys` による受理規則は独立した行に出す。
+  引数を取らない呼び出しと任意のキーワードを受け付ける呼び出しを区別するためである
 - 事前条件（`:pre`）、事前観測（`:capture`）
 - 返り値（`:returns` と `:post` / `:post-values`）、通知（`:signals`）
 - ケース（名前、説明、`:when`、結果、事後条件、`:state-post`）
@@ -244,7 +246,10 @@ cl-mcp は `find-symbol` 経由で次を参照している。`spec-data`、
 
 `:verification`：検証方法の層。
 
-- 引数生成器、fixture（`:isolation`、`:version`、recipe）
+- 入力の経路を一つだけ示す。spec ごとの生成器か、`:args-generator` か、`:fixture` かである。
+  fixture の場合は、生成される recipe の spec と生成器、引数を組み立てる `:setup`、
+  `:cleanup`、`:isolation`、`:version` を示す。引数 spec は生成元ではなく、
+  組み立て後の引数に課す検査として示す
 - プロパティの `:trials` 表
 - 関数契約については「試行数は定義に無く、実行時に与える」と明記する
 - 要求宣言の証拠ポリシーと、各義務の束縛先の定義
@@ -254,8 +259,14 @@ cl-mcp は `find-symbol` 経由で次を参照している。`spec-data`、
 
 - 与えられた結果ごとに、実行状態と `evidence-summary` の各次元を表示する。
   次元とは checked trials、ケースごとの呼び出し、要求試行数である。
-  加えて gap、unknown、limitation を出し、`policy` があれば評価を出す。
+  加えて gap、unknown、limitation を出す。gap と unknown は `evidence-summary` の
+  「実行で観測されたもの」を常に表示する。`policy` があれば、`assess-evidence` の
+  評価と「そのポリシーに対する不足」を別の欄に出す。ポリシーを満たしていても、
+  未実行のケースは観測された gap として残る。`:not-assessed` には理由を添える
+  （`:policy` が無い、またはポリシーに適用できる要件が無い）。
 - 宣言 identity の照合結果を出す（§5.4）。
+- 関数の結果は、契約が削除されていても名前が一致すれば表示し、
+  宣言の照合を `:definition-missing` とする。
 - 対象の契約やプロパティのうち、結果が与えられていないものは
   「結果が与えられていない（この表示では未検証）」と列挙する。
 - 要求がある場合は、`assess-requirements` の行ごとの状態と verdict を出す。
@@ -660,3 +671,24 @@ INLINE = string | (:form F) | (:name SYMBOL) | (:status KEYWORD) | (:absent STRI
 （checked trials 1 回以上）で `:satisfied` になる。弱いポリシーと `:satisfied` が
 同じ画面に並ぶので、レビュアーが「1 回の試行で満たされた」と気づける。
 これは §2.6 の「有限回の成功を一般的な正しさとして表示しない」が求める効果である。
+
+### 15.1 PR #236 のレビューを受けた修正
+
+レビューでは、元データでは区別できている状態が表示では区別できなくなる箇所が
+8 件指摘された。すべて再現を確認して修正し、それぞれに回帰テストを加えた
+（`tests/describe-test.lisp`、計 30 件）。修正は表示層に収まり、データ API と
+DSL は変えていない。
+
+| 指摘 | 誤りの内容 | 修正 |
+|---|---|---|
+| ポリシーと gap | `:policy` を渡すと gap の取得先が `assess-evidence` に替わり、未実行ケースが消えた | 観測された gap/unknown（`evidence-summary`）は常に表示し、ポリシーに対する不足は別の欄に出す |
+| 削除された契約の結果 | 契約が無いと、同じ関数の結果を「別の対象」として捨てた | 名前が一致する結果は表示し、宣言の照合を `:definition-missing` とする |
+| 引数の受理規則 | supplied-p 変数と `&key`/`&allow-other-keys` が表示されなかった | 引数ごとの supplied-p と、呼び出し全体のキーワード受理規則を出す |
+| fixture の入力経路 | 引数 spec に生成器を付け、実際に生成される recipe spec を隠した | recipe とその生成器、`:setup`、`:cleanup` を示し、引数 spec は組み立て後の検査として示す |
+| spec の依存 | ルート自身の参照先と生成器が依存一覧から落ちた | ルートから探索する |
+| digest の取れない束縛 | `:bound` と「束縛された定義が無い」が並んだ | 束縛済みなら「digest を得られない（digest omissions 参照）」と出す |
+| 未定義の Law set | 診断に `:unknown-law-set` を出しつつ「義務は課されていない」と出した | 「解決できた義務が無い。未知の Law set がある」と出す |
+| `:not-assessed` の理由 | ポリシーを渡しても「ポリシーが適用されなかった」と出た | `:policy` が無い場合と、適用できる要件が無い場合を書き分ける |
+
+あわせて、共有された部分構造を持つソースフォームが `#1=` ラベル付きで印字されて
+いたのを直した。円環ラベルは、フォームが実際に循環する場合にだけ使う。

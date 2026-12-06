@@ -17,7 +17,7 @@
                 #:as-form #:as-name #:as-status #:as-absent)
   (:import-from #:cl-spec/src/description/requirements
                 #:requirements-section #:bound-obligations-section)
-  (:import-from #:cl-spec/src/description/evidence #:results-section)
+  (:import-from #:cl-spec/src/description/evidence #:results-section #:result-subject)
   (:import-from #:cl-spec/src/introspection
                 #:spec-data #:property-data #:function-spec-data)
   (:import-from #:cl-spec/src/registry #:find-function-spec #:properties-for)
@@ -139,35 +139,49 @@
                                     (as-absent "none declared")))
      (when (eq detail :full)
        (list (ir-section "Normalized IR" data)
-             (dependencies-section (collect-dependencies (getf data :children)))
+             (dependencies-section (collect-dependencies (list data)))
              (identity-section data)
              (outline-section "Capabilities" (capabilities-field data))))
      (outline-line (as-absent "A spec carries no execution evidence of its own.")))))
 
 ;;; Properties
 
-(defun arguments-section (title arguments &key generators)
-  "Return the section listing ARGUMENTS, plists with :VARIABLE and :SPEC.
-With GENERATORS, each line also names the generator its spec declares."
-  (outline-section
-   title
-   (if arguments
-       (loop for argument in arguments
-             for spec = (getf argument :spec)
-             collect (apply #'outline-field
-                            (as-name (getf argument :variable))
-                            (append
-                             (when (getf argument :kind)
-                               (list (as-form (getf argument :kind))))
-                             (when (getf argument :keyword)
-                               (list (as-form (getf argument :keyword))))
-                             (list (spec-inline spec))
-                             (when generators
-                               (list "generator"
-                                     (if (getf spec :generator)
-                                         (as-name (getf spec :generator))
-                                         (as-absent "from the spec")))))))
-       (outline-line (as-absent "none")))))
+(defun arguments-section (title data &key generators)
+  "Return the section listing the arguments of a function contract's DATA.
+
+Each argument shows its kind, keyword, spec and the supplied-p variable the
+contract binds for it.  The call's keyword acceptance, read from the argument
+schema, is shown as its own line, so a call taking no argument is told apart
+from one accepting any keyword.  With GENERATORS, each line also names the
+generator its spec declares."
+  (let ((arguments (getf data :arguments))
+        (schema (getf data :argument-schema)))
+    (outline-section
+     title
+     (loop for argument in arguments
+           for spec = (getf argument :spec)
+           collect (apply #'outline-field
+                          (as-name (getf argument :variable))
+                          (append
+                           (when (getf argument :kind)
+                             (list (as-form (getf argument :kind))))
+                           (when (getf argument :keyword)
+                             (list (as-form (getf argument :keyword))))
+                           (list (spec-inline spec))
+                           (when (getf argument :supplied-p)
+                             (list "supplied-p" (as-name (getf argument :supplied-p))))
+                           (when generators
+                             (list "generator"
+                                   (if (getf spec :generator)
+                                       (as-name (getf spec :generator))
+                                       (as-absent "from the spec")))))))
+     (when (getf schema :key-arguments)
+       (outline-field "keywords"
+                      (if (getf schema :allow-other-keys)
+                          "&key &allow-other-keys: any other keyword is accepted"
+                          "&key: only the keywords listed are accepted")))
+     (unless (or arguments (getf schema :key-arguments))
+       (outline-line (as-absent "none: the call takes no argument"))))))
 
 (defun property-outline (name registry detail &key results policy)
   "Return the outline of the property registered under NAME."
@@ -185,7 +199,7 @@ With GENERATORS, each line also names the generator its spec declares."
        (outline-field "tags" (as-form (getf data :tags))))
      (ecase detail
        ((:summary :full)
-        (list (arguments-section "Arguments" (getf data :arguments))
+        (list (arguments-section "Arguments" (list :arguments (getf data :arguments)))
               (forms-section "Body (the last form's value is the verdict)" (getf data :body))
               (bound-obligations-section name registry)
               (when (eq detail :full)
@@ -201,7 +215,8 @@ With GENERATORS, each line also names the generator its spec declares."
                       (identity-section data)))
               (evidence-footer)))
        (:verification
-        (list (arguments-section "Arguments" (getf data :arguments) :generators t)
+        (list (arguments-section "Arguments" (list :arguments (getf data :arguments))
+                                 :generators t)
               (outline-section "Trials (:trials, by profile)"
                                (outline-field "table" (as-form (getf data :trials))))
               (outline-section "Capabilities" (capabilities-field data))
@@ -231,7 +246,7 @@ With GENERATORS, each line also names the generator its spec declares."
 (defun contract-sections (data)
   "Return the summary sections of a function contract's DATA."
   (list
-   (arguments-section "Arguments (:args)" (getf data :arguments))
+   (arguments-section "Arguments (:args)" data)
    (forms-section "Preconditions (:pre)" (getf data :preconditions))
    (when (getf data :capture)
      (outline-section "Observed before the call (:capture)"
@@ -271,24 +286,52 @@ With GENERATORS, each line also names the generator its spec declares."
             (loop for clause in (getf data :modifies)
                   collect (list :state-observer (first clause))))))
 
+(defun fixture-section (fixture)
+  "Return the section describing a contract's FIXTURE data.
+
+The runner generates the recipe from its spec, and :SETUP turns that recipe
+into the argument list, so the recipe spec is the input distribution."
+  (let ((recipe (getf fixture :recipe-spec)))
+    (outline-section
+     "Fixture (:fixture; the runner generates the recipe and :setup builds the arguments)"
+     (outline-field "recipe" (as-name (getf fixture :recipe-name)) (spec-inline recipe)
+                    "generator" (if (getf recipe :generator)
+                                    (as-name (getf recipe :generator))
+                                    (as-absent "from the spec")))
+     (outline-field "isolation" (as-form (getf fixture :isolation)))
+     (outline-field "version" (as-form (getf fixture :version)))
+     (forms-section "setup (returns the argument list)" (getf fixture :setup))
+     (forms-section "cleanup" (getf fixture :cleanup))
+     (when (getf fixture :around)
+       (forms-section "around" (getf fixture :around))))))
+
 (defun verification-sections (data)
-  "Return the sections saying how a function contract's DATA is checked."
-  (let ((fixture (getf data :fixture)))
+  "Return the sections saying how a function contract's DATA is checked.
+
+Inputs reach the target by one of three routes, and the sections name the one
+the runner takes: per-argument generators from the argument specs, a declared
+:ARGS-GENERATOR drawing whole argument lists, or a :FIXTURE whose recipe is
+generated and whose :SETUP builds the argument list, which is then checked
+against the argument specs rather than drawn from them."
+  (let ((fixture (getf data :fixture))
+        (generator (getf data :argument-generator)))
     (list
-     ;; A declared argument generator draws whole argument lists, so the
-     ;; per-argument generators of the specs are not used and not shown.
-     (arguments-section "Arguments (:args)" (getf data :arguments)
-                        :generators (not (getf data :argument-generator)))
-     (outline-section "Argument generator (:args-generator)"
-                      (outline-line (if (getf data :argument-generator)
-                                        (as-name (getf data :argument-generator))
-                                        (as-absent "none declared"))))
-     (outline-section "Fixture (:fixture)"
-                      (if fixture
-                          (loop for (key value) on fixture by #'cddr
-                                unless (eq key :recipe-spec)
-                                  collect (outline-field (string-downcase key) (as-form value)))
-                          (outline-line (as-absent "none declared"))))
+     (cond (fixture
+            (list (fixture-section fixture)
+                  (arguments-section
+                   "Arguments (:args; built by :setup, then checked against these specs)"
+                   data)
+                  (outline-line
+                   (as-absent "Arguments are not generated from these specs; a setup result that violates them is a :fixture-arguments-error."))))
+           (generator
+            (list (outline-section "Argument generator (:args-generator)"
+                                   (outline-line (as-name generator)))
+                  (arguments-section
+                   "Arguments (:args; drawn whole by the argument generator, then checked)"
+                   data)))
+           (t
+            (arguments-section "Arguments (:args; each drawn from its spec's generator)" data
+                               :generators t)))
      (outline-section "Trials"
                       (outline-line
                        (as-absent "not part of the contract; supplied at run time (check-function :trials, check-contracts :trials)")))
@@ -327,8 +370,7 @@ properties and requirements registered about it."
               (requirements-section-for name registry detail interned)
               (when (and data (eq detail :full))
                 (list (when (getf data :fixture)
-                        (outline-section "Fixture (:fixture)"
-                                         (outline-line (as-form (getf data :fixture)))))
+                        (fixture-section (getf data :fixture)))
                       (when (getf data :argument-generator)
                         (outline-section "Argument generator (:args-generator)"
                                          (outline-line (as-name (getf data :argument-generator)))))
@@ -346,7 +388,13 @@ properties and requirements registered about it."
               (requirements-section-for name registry detail interned)
               (evidence-footer)))
        (:evidence
-        (list (results-section (append (when data (list (list :function-spec name)))
+        ;; A result saved for this function's contract is shown even when the
+        ;; contract has since been removed; its declaration then reads
+        ;; :DEFINITION-MISSING rather than the result being set aside.
+        (list (results-section (append (when (or data
+                                                 (member (list :function-spec name) results
+                                                         :key #'result-subject :test #'equal))
+                                         (list (list :function-spec name)))
                                        (loop for property in (properties-for name registry)
                                              collect (list :property property)))
                                results policy registry)

@@ -114,10 +114,48 @@ forge a line of the report."
   (let ((*package* (find-package '#:keyword)))
     (prin1-to-string symbol)))
 
+(defun cyclic-p (object)
+  "True when OBJECT reaches itself through the conses and vectors it holds.
+
+Each cons and vector is explored once, so shared but acyclic structure costs
+linear time.  A list's spine is walked iteratively, so a long list does not
+deepen the stack; while it is walked every cell on it stays open, since a later
+element that refers back to an earlier cell closes a cycle."
+  (let ((state (make-hash-table :test #'eq)))
+    (labels ((visit (node)
+               (cond
+                 ((consp node)
+                  (let ((spine nil))
+                    (loop while (consp node)
+                          do (case (gethash node state)
+                               (:open (return-from cyclic-p t))
+                               (:done (loop-finish)))
+                             (setf (gethash node state) :open)
+                             (push node spine)
+                             (visit (car node))
+                             (setf node (cdr node)))
+                    (unless (consp node) (visit node))
+                    (dolist (cell spine) (setf (gethash cell state) :done))))
+                 ((and (vectorp node) (not (stringp node)))
+                  (case (gethash node state)
+                    (:open (return-from cyclic-p t))
+                    (:done nil)
+                    (t (setf (gethash node state) :open)
+                       (loop for element across node do (visit element))
+                       (setf (gethash node state) :done)))))))
+      (visit object)
+      nil)))
+
 (defun form-text (form column)
-  "Print FORM to fit within the line from COLUMN."
-  (let ((*print-right-margin* (max 40 (- +line-width+ column))))
-    (prin1-to-string (abbreviate-for-print form))))
+  "Print FORM to fit within the line from COLUMN.
+
+Circle labels are used only when FORM really contains a cycle.  A source form
+that merely shares a tail, as a macro expansion or a copy may, prints as it was
+written rather than with #N= labels a reader has to resolve."
+  (let* ((printed (abbreviate-for-print form))
+         (*print-right-margin* (max 40 (- +line-width+ column)))
+         (*print-circle* (cyclic-p printed)))
+    (prin1-to-string printed)))
 
 (defun inline-text (inline column)
   "Return the text of INLINE when it starts at COLUMN."

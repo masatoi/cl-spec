@@ -16,11 +16,13 @@
                 #:register-law #:register-law-set #:register-requirements
                 #:requirements-data #:check-requirements #:assess-requirements
                 #:function-spec-data #:property-data #:spec-data
-                #:check-function #:run-property
+                #:check-function #:run-property #:register-property #:property
                 #:invalid-argument #:unknown-spec #:unknown-property
                 #:describe-spec #:describe-property #:describe-function
                 #:describe-requirements)
   (:import-from #:cl-spec/src/registry #:registry-revision)
+  (:import-from #:cl-spec/src/description/outline
+                #:outline-line #:as-form #:render-outline-text #:call-with-description-printing)
   (:import-from #:cl-spec/src/backends/check-it))
 
 (in-package #:cl-spec/tests/describe-test)
@@ -46,6 +48,49 @@
 (defun undeclared-operation (value)
   "An operation with properties and requirements but no function contract."
   value)
+
+(defun small-only (amount)
+  "Classify AMOUNT; its contract only ever draws small amounts."
+  (if (< amount 100) :small :large))
+
+(defun optional-value (&optional (value 42))
+  "Return VALUE, 42 when omitted."
+  value)
+
+(defun no-arguments ()
+  "Take no argument."
+  1)
+
+(defun any-keywords (&key &allow-other-keys)
+  "Accept any keyword argument."
+  1)
+
+(defun bump (cell)
+  "Increment the integer in CELL and return it."
+  (incf (car cell)))
+
+(defun register-review-definitions ()
+  "Register the definitions behind the PR #236 review regressions in *REGISTRY*."
+  (defspec price money)
+  (defspec-function small-only
+    (:args (amount (range integer 1 50)))
+    (:cases
+     (:small (:when (< amount 100)) (:returns (member :small)))
+     (:large (:when (>= amount 100)) (:returns (member :large)))))
+  (defspec-function optional-value
+    (:args &optional (value (or null integer) supplied))
+    (:returns (or null integer))
+    (:post (if supplied (eql result value) (= result 42))))
+  (defspec-function no-arguments (:args) (:returns integer))
+  (defspec-function any-keywords (:args &key &allow-other-keys) (:returns integer))
+  (defspec-function bump
+    (:args (cell cons))
+    (:fixture
+     (:isolation :fresh) (:version 1)
+     (:recipe (start (range integer 0 10)))
+     (:setup (context) (list (list start)))
+     (:cleanup (context) nil))
+    (:returns integer)))
 
 (defun define-debit-contract (&key weaker)
   "Register DEBIT's contract; WEAKER replaces its postcondition with a weaker one,
@@ -95,6 +140,7 @@ the tests describe."
     (register-requirements 'undeclared-operation '(ledger-laws)
                            :bindings '(((:law conservation) (:property undeclared-identity))
                                        ((:law non-negative) (:property absent-property))))
+    (register-review-definitions)
     *registry*))
 
 (defun describe-text (function name &rest arguments)
@@ -392,3 +438,131 @@ the tests describe."
     (ok (null (describe-spec 'money :stream (make-broadcast-stream))))
     (ok (string= (with-output-to-string (*standard-output*) (describe-spec 'money :stream t))
                  (describe-text #'describe-spec 'money)))))
+
+;;; Review regressions (PR #236).  Each states a fact the structured data
+;;; distinguishes and the view once collapsed.
+
+(defun line-after (text heading &rest fragments)
+  "Return the first line after the line starting with HEADING that has FRAGMENTS."
+  (let ((rest (member-if (lambda (line) (eql 0 (search heading (string-left-trim " " line))))
+                         (text-lines text))))
+    (find-if (lambda (line) (every (lambda (fragment) (search fragment line)) fragments))
+             (rest rest))))
+
+(deftest policy-assessment-keeps-the-observed-gaps
+  (let* ((*registry* (make-describe-registry))
+         (result (check-function 'small-only :trials 5 :seed 1))
+         (text (describe-text #'describe-function 'small-only :detail :evidence
+                              :results (list result)
+                              :policy '(:policy-version 1 :requirements
+                                        ((:kind :min-checked-trials :count 1))))))
+    (testing "the policy is met and the never-called case is still reported"
+      (ok (line-with text "policy assessment" ":satisfied"))
+      (ok (line-with text ":case-never-called" ":large")))
+    (testing "observed gaps and policy gaps are separate fields"
+      (ok (line-with text "observed gaps"))
+      (ok (line-with text "policy gaps" "none")))))
+
+(deftest a-result-for-a-removed-contract-is-not-ignored
+  (let ((result (let ((*registry* (make-describe-registry)))
+                  (check-function 'debit :trials 3 :seed 1)))
+        (*registry* (make-hash-table-registry)))
+    (let ((text (describe-text #'describe-function 'debit :detail :evidence
+                               :results (list result))))
+      (ok (line-with text ":definition-missing"))
+      (ok (line-with text ":passed"))
+      (ok (not (contains-p text "ignored"))))))
+
+(deftest arguments-show-suppliedness-and-keyword-acceptance
+  (let ((*registry* (make-describe-registry)))
+    (testing "the supplied-p variable a postcondition reads is named"
+      (let ((text (describe-text #'describe-function 'optional-value)))
+        (ok (line-with text "value" ":optional" "supplied-p" "supplied"))))
+    (testing "a call taking nothing differs from one accepting any keyword"
+      (let ((none (describe-text #'describe-function 'no-arguments))
+            (any (describe-text #'describe-function 'any-keywords)))
+        (ok (not (string= none any)))
+        (ok (line-with any "&allow-other-keys"))
+        (ok (not (contains-p none "&allow-other-keys")))))))
+
+(deftest fixture-verification-shows-the-recipe-and-setup
+  ;; mallet:suppress needless-let* -- later bindings read the *REGISTRY* bound first
+  (let* ((*registry* (make-describe-registry))
+         (text (describe-text #'describe-function 'bump :detail :verification)))
+    (ok (line-with text "recipe" "start" "(range integer 0 10)"))
+    (ok (line-with text "(list (list start))"))
+    (ok (line-with text "recipe" "generator from the spec"))
+    (ok (not (contains-p (line-with text "cell" "cons") "generator")))
+    (ok (contains-p text "not generated from these specs"))))
+
+(deftest spec-dependencies-include-the-root
+  ;; mallet:suppress needless-let* -- later bindings read the *REGISTRY* bound first
+  (let* ((*registry* (make-describe-registry))
+         (text (describe-text #'describe-spec 'price :detail :full)))
+    (ok (line-after text "Dependencies" ":spec" "money"))))
+
+(deftest a-bound-definition-without-a-digest-is-not-called-unbound
+  (let ((*registry* (make-describe-registry)))
+    (register-property (make-instance 'property :name 'opaque-check :targets '(opaque-target)
+                                                :trials '(:normal 2) :function (lambda () t)))
+    (register-requirements 'opaque-target '(ledger-laws)
+                           :bindings '(((:law conservation) (:property opaque-check))))
+    (let ((line (line-with (describe-text #'describe-requirements 'opaque-target)
+                           "definition digest")))
+      (ok line)
+      (ok (not (contains-p line "no bound definition")))
+      (ok (contains-p line "unavailable")))))
+
+(deftest unresolved-law-sets-do-not-claim-no-obligation
+  (let ((*registry* (make-describe-registry)))
+    (register-requirements 'unresolved '(absent-laws))
+    (let ((text (describe-text #'describe-requirements 'unresolved)))
+      (ok (line-with text ":unknown-law-set"))
+      (ok (not (contains-p text "impose no obligation")))
+      (ok (contains-p text "no obligation was resolved")))))
+
+(deftest not-assessed-says-why
+  ;; mallet:suppress needless-let* -- later bindings read the *REGISTRY* bound first
+  (let* ((*registry* (make-describe-registry))
+         (result (check-function 'debit :trials 3 :seed 1)))
+    (testing "a policy with no applicable requirement is not reported as absent"
+      (let ((text (describe-text #'describe-function 'debit :detail :evidence
+                                 :results (list result)
+                                 :policy '(:policy-version 1 :requirements
+                                           ((:kind :all-declared-cases :min-checked 1))))))
+        (ok (line-with text ":not-assessed" "no requirement of the supplied policy applies"))
+        (ok (not (contains-p text "no evidence policy was applied")))))
+    (testing "without a policy the view says none was supplied"
+      (ok (line-with (describe-text #'describe-function 'debit :detail :evidence
+                                    :results (list result))
+                     ":not-assessed" "no :policy was supplied")))))
+
+(deftest field-values-share-one-column
+  (let* ((*registry* (make-describe-registry))
+         (result (check-function 'debit :trials 3 :seed 1))
+         (text (describe-text #'describe-function 'debit :detail :evidence
+                              :results (list result)))
+         (columns (loop for label in '("execution status" "limitations" "not in the digest")
+                        for line = (line-with text label)
+                        collect (position-if-not (lambda (char) (char= char #\Space)) line
+                                                 :start (+ (search label line)
+                                                           (length label))))))
+    (ok (= 1 (length (remove-duplicates columns))))))
+
+(defun rendered-form (form)
+  "Return the text the outline renderer prints for FORM on its own line."
+  (with-output-to-string (stream)
+    (call-with-description-printing
+     (find-package '#:cl-spec/tests/describe-test)
+     (lambda () (render-outline-text (outline-line (as-form form)) stream)))))
+
+(deftest forms-use-circle-labels-only-for-cycles
+  (testing "a shared tail prints as written"
+    (let* ((tail (list 'amount))
+           (form (list (list* 'balance tail) (list* 'list tail))))
+      (ok (not (contains-p (rendered-form form) "#1=")))
+      (ok (contains-p (rendered-form form) "(balance amount)"))))
+  (testing "a real cycle still prints, labelled"
+    (let ((cycle (list 'a 'b)))
+      (setf (cdr (last cycle)) cycle)
+      (ok (contains-p (rendered-form cycle) "#1=")))))

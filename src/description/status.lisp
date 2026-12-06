@@ -61,7 +61,7 @@
      (:unknown-profile . "the requested profile is not in the property's trial table")
      (:unsupported-result . "the run produced a result the suite cannot assess"))
     (:assessment
-     (:not-assessed . "no evidence policy was applied")
+     (:not-assessed . "no policy requirement was assessed")
      (:satisfied . "this run meets the supplied policy (finite evidence, not a proof)")
      (:insufficient . "this run falls short of the supplied policy")
      (:unknown . "a measurement the policy needs was not collected"))

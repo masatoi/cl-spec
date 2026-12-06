@@ -45,8 +45,10 @@ judged against it and, with DETAIL :FULL, its provenance and identity."
      (when (eq detail :full)
        (list (outline-field "from sets" (as-form (getf row :from-sets)))
              (outline-field "definition digest"
-                            (or (getf row :definition-digest)
-                                (as-absent "none (no bound definition)")))
+                            (cond ((getf row :definition-digest))
+                                  ((eq :bound (getf row :binding-status))
+                                   (as-absent "unavailable for the bound definition (see digest omissions)"))
+                                  (t (as-absent "none (no bound definition)"))))
              (when (getf row :digest-omissions)
                (outline-field "digest omissions" (as-form (getf row :digest-omissions))))))
      (judgement-sections row))))
@@ -61,10 +63,15 @@ judged against it and, with DETAIL :FULL, its provenance and identity."
                  (outline-field "freshness" (as-status :freshness (getf judgement :freshness)))
                  (outline-field "execution" (as-status :execution
                                                        (getf judgement :execution-status)))
-                 (outline-field "assessment"
-                                (as-status :assessment
-                                           (getf (getf judgement :assessment) :assessment
-                                                 :not-assessed))))))
+                 (let ((assessment (getf judgement :assessment)))
+                   (outline-field "assessment"
+                                  (as-status :assessment
+                                             (getf assessment :assessment :not-assessed))
+                                  (cond ((null assessment)
+                                         (as-absent "the record carries no evidence summary"))
+                                        ((eq :no-applicable-requirements
+                                             (getf assessment :reason))
+                                         (as-absent "no requirement of the declared policy applies"))))))))
 
 (defun requirements-section (target registry detail &key assessed evidence)
   "Return the Required laws section for TARGET.
@@ -110,7 +117,12 @@ each obligation's provenance and identity."
                                                 (obligation-section row :binding
                                                                     (getf row :binding-status)
                                                                     :detail detail)))
-                              (outline-line (as-absent "the declared law sets impose no obligation"))))
+                              (outline-line
+                               (as-absent
+                                (if (find :unknown-law-set (getf report :diagnostics)
+                                          :key (lambda (diagnostic) (getf diagnostic :kind)))
+                                    "no obligation was resolved; a declared law set is unknown (see Diagnostics)"
+                                    "the declared law sets impose no obligation")))))
          (when (getf report :diagnostics)
            (outline-section "Diagnostics"
                             (loop for diagnostic in (getf report :diagnostics)

@@ -85,26 +85,45 @@ name now."
                                    collect (outline-line (as-form finding))))
       (outline-field label (as-absent "none"))))
 
+(defun assessment-reason (assessment policy)
+  "Return an inline saying why ASSESSMENT is :NOT-ASSESSED, or NIL otherwise.
+POLICY is the policy the caller supplied, or NIL."
+  (when (eq :not-assessed (getf assessment :assessment :not-assessed))
+    (cond ((null policy) (as-absent "no :policy was supplied"))
+          ((eq :no-applicable-requirements (getf assessment :reason))
+           (as-absent "no requirement of the supplied policy applies to this result")))))
+
 (defun result-section (result index policy registry)
-  "Return the section describing RESULT, the INDEXth supplied for its subject."
+  "Return the section describing RESULT, the INDEXth supplied for its subject.
+
+The gaps and unknowns observed in the run come from EVIDENCE-SUMMARY and are
+always shown.  With POLICY, the shortfalls against that policy come from
+ASSESS-EVIDENCE and are shown as separate fields, so a run can be seen to meet a
+policy while a gap the policy does not ask about remains."
   (let* ((summary (evidence-summary result))
-         (data (if policy (assess-evidence result policy) summary))
+         (assessment (when policy (assess-evidence result policy)))
          (subject (getf summary :subject)))
     (outline-section
      (format nil "result ~D" index)
-     (outline-field "execution status" (as-status :execution (getf data :execution-status)))
+     (outline-field "execution status" (as-status :execution (getf summary :execution-status)))
      (outline-field "declaration"
                     (as-status :declaration
                                (declaration-match (result-entity-kind result) subject registry)))
-     (outline-field "assessment" (as-status :assessment (getf data :assessment)))
-     (when policy
-       (outline-field "policy" (as-form policy)))
      (outline-field "scope" (as-form (getf summary :scope)))
      (mapcar #'dimension-field (getf summary :dimensions))
-     (findings-field "gaps" (getf data :gaps))
-     (findings-field "unknowns" (getf data :unknowns))
+     (findings-field "observed gaps" (getf summary :gaps))
+     (findings-field "observed unknowns" (getf summary :unknowns))
+     (if policy
+         (list (outline-field "policy" (as-form policy))
+               (outline-field "policy assessment"
+                              (as-status :assessment (getf assessment :assessment))
+                              (assessment-reason assessment policy))
+               (findings-field "policy gaps" (getf assessment :gaps))
+               (findings-field "policy unknowns" (getf assessment :unknowns)))
+         (outline-field "policy assessment" (as-status :assessment :not-assessed)
+                        (assessment-reason summary nil)))
      (outline-field "limitations" (as-form (getf summary :limitations)))
-     (outline-field "not tracked by the digest" (as-form (digest-exclusions))))))
+     (outline-field "not in the digest" (as-form (digest-exclusions))))))
 
 (defun results-section (subjects results policy registry)
   "Return the Results section for SUBJECTS, a list of (ENTITY-KIND NAME).
