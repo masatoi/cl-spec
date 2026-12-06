@@ -32,7 +32,7 @@
   "The widest label that still sets the value column of its sibling fields.")
 
 (defconstant +unshared-print-limit+ 2000
-  "The most conses a form may print as before its shared structure keeps labels.")
+  "The most objects a form may print as before its shared structure keeps labels.")
 
 ;;; Construction
 
@@ -118,14 +118,16 @@ forge a line of the report."
     (prin1-to-string symbol)))
 
 (defun prints-small-without-labels-p (object &optional (limit +unshared-print-limit+))
-  "True when OBJECT is acyclic and prints as at most LIMIT conses without labels.
+  "True when OBJECT is acyclic and prints as at most LIMIT objects without labels.
 
 Without *PRINT-CIRCLE* the printer writes a shared substructure once for every
 reference to it, so a form that is small in memory can print as a huge string.
-The size counted here is that printed size: each distinct cons or vector is
-walked once and its expanded size memoized, and the walk stops as soon as it
-meets a cycle, has visited LIMIT distinct conses and vectors, or the expanded
-size passes LIMIT.  Its stack depth is bounded by LIMIT too."
+The size counted here is that printed size, in which every cons, vector and atom
+written counts as one, so sharing inflates it whatever the structure holding it.
+Each distinct cons or vector is walked once and its expanded size memoized, and
+the walk stops as soon as it meets a cycle, has visited LIMIT distinct conses and
+vectors, or the expanded size passes LIMIT.  Its stack depth is bounded by LIMIT
+too."
   (let ((sizes (make-hash-table :test #'eq))
         (visited 0))
     (labels ((give-up () (return-from prints-small-without-labels-p nil))
@@ -141,11 +143,11 @@ size passes LIMIT.  Its stack depth is bounded by LIMIT too."
                        (setf (gethash node sizes) :open)
                        (let ((total (if (consp node)
                                         (+ 1 (size (car node)) (size (cdr node)))
-                                        (loop for element across node
-                                              sum (size element)))))
+                                        (1+ (loop for element across node
+                                                  sum (size element))))))
                          (when (> total limit) (give-up))
                          (setf (gethash node sizes) total))))))
-                 (t 0))))
+                 (t 1))))
       (size object)
       t)))
 
@@ -155,7 +157,7 @@ size passes LIMIT.  Its stack depth is bounded by LIMIT too."
 A source form that merely shares a tail, as a macro expansion or a copy may,
 prints as it was written rather than with #N= labels a reader has to resolve.
 Labels stay on when FORM contains a cycle, or when writing every shared
-reference out would print more than +UNSHARED-PRINT-LIMIT+ conses."
+reference out would print more than +UNSHARED-PRINT-LIMIT+ objects."
   (let* ((printed (abbreviate-for-print form))
          (*print-right-margin* (max 40 (- +line-width+ column)))
          (*print-circle* (not (prints-small-without-labels-p printed))))

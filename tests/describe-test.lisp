@@ -597,6 +597,20 @@ the tests describe."
       (ok (< (length text) 20000))
       (ok (contains-p text "#1=")))))
 
+(deftest heavily-shared-vectors-print-in-bounded-space
+  ;; Nine vectors in memory, 3^8 = 6561 leaves once every reference is written out.
+  (let ((form (vector 'leaf)))
+    (loop repeat 8 do (setf form (vector form form form)))
+    (let ((text (rendered-form form)))
+      (ok (< (length text) 5000))
+      (ok (contains-p text "#1=")))))
+
+(deftest a-small-shared-vector-prints-as-written
+  (let* ((shared (vector 'amount))
+         (text (rendered-form (list shared shared))))
+    (ok (not (contains-p text "#1=")))
+    (ok (contains-p text "(#(amount) #(amount))"))))
+
 (deftest keyword-acceptance-names-the-call-side-override
   ;; mallet:suppress needless-let* -- later bindings read the *REGISTRY* bound first
   (let* ((*registry* (make-describe-registry))
