@@ -109,58 +109,80 @@ with another availability when the fact could not be kept."
       (values (getf record :value) t)
       (values nil nil)))
 
-(defun selected-failure (result)
-  "Return RESULT's failing observation as a plist, or NIL when it records none.
+(defun observation-entry (title observation)
+  "Return the failure entry of a direct OBSERVATION, the call record itself."
+  (list :title title :reason (getf observation :reason) :case (getf observation :case)
+        :condition-report (getf observation :condition-report)
+        :arguments (getf observation :arguments)
+        :call observation))
 
-The plist holds :TITLE, :REASON, :CASE, :EXPLANATION, :STATE, :RECIPE (fixture
-runs only), :ARGUMENTS and :ARGUMENTS-COLLECTED.  A generated run contributes its
-shrunk failure when there is one, else its first; a direct CHECK-CALL or
-CHECK-FIXTURE its one observation, when that did not pass.  A fixture run keeps
-the recipe apart from the arguments its :SETUP built, and unwraps the call facts
-it saved with their availability.  Nothing here runs anything."
-  (flet ((from-observation (title observation recipe-p recipe)
-           (when (and observation (member (getf observation :status) '(:failed :error)))
-             (if recipe-p
-                 (multiple-value-bind (arguments arguments-p)
-                     (collected (getf observation :arguments))
-                   (list :title title :reason (getf observation :reason)
-                         :case (getf observation :case)
-                         :explanation (collected (getf observation :explanation))
-                         :state (getf observation :state)
-                         :recipe recipe :recipe-p t
-                         :arguments arguments :arguments-collected arguments-p))
-                 (list :title title :reason (getf observation :reason)
-                       :case (getf observation :case)
-                       :explanation (getf observation :explanation)
-                       :state (getf observation :state)
-                       :arguments (getf observation :arguments) :arguments-collected t)))))
-    (typecase result
-      (property-result
-       (let* ((data (result-data result))
-              (shrunk (getf data :shrunk-failure))
-              (failure (or shrunk (getf data :failure)))
-              (title (if shrunk
-                         "failure (the shrunk failing observation)"
-                         "failure (the first failing observation; no shrunk one is recorded)")))
-         (when failure
-           (if (eq :fixture-recipe (getf failure :input-kind))
-               ;; A fixture trial's arguments are the one-element list of its recipe.
-               (let* ((recipe (first (getf failure :arguments)))
-                      (selected (from-observation title (getf failure :call-evidence) t
-                                                  recipe)))
-                 ;; The reason and case are kept outside the call evidence too.
-                 (or selected
-                     (list :title title :reason (getf failure :reason)
-                           :case (getf failure :case) :recipe recipe
-                           :recipe-p t :arguments-collected nil)))
-               (from-observation title failure nil nil)))))
-      (call-check-result
-       (from-observation "failure (the one checked call)"
-                         (getf (call-check-data result) :observation) nil nil))
-      (fixture-check-result
-       (let ((data (fixture-check-data result)))
-         (from-observation "failure (the one checked recipe)"
-                           (getf data :observation) t (getf data :recipe)))))))
+(defun fixture-entry (title reason recipe lifecycle call-evidence case condition-report)
+  "Return the failure entry of one fixture recipe.
+
+REASON is the recipe's own reason, which a failing setup or cleanup sets.
+CALL-EVIDENCE is the record of the target call, whose facts are kept with their
+availability; it is NIL when no call was recorded."
+  (list :title title :reason reason :case case :condition-report condition-report
+        :fixture-p t :recipe recipe
+        :target-called (getf lifecycle :target-called)
+        :lifecycle-errors (getf lifecycle :errors)
+        :arguments-record (getf call-evidence :arguments)
+        :call (when call-evidence
+                (list :status (getf call-evidence :status)
+                      :reason (getf call-evidence :reason)
+                      :case (getf call-evidence :case)
+                      :explanation (collected (getf call-evidence :explanation))
+                      :state (getf call-evidence :state)))))
+
+(defun trial-entry (title trial)
+  "Return the failure entry of a generated TRIAL record."
+  (if (eq :fixture-recipe (getf trial :input-kind))
+      ;; A fixture trial's arguments are the one-element list of its recipe.
+      (fixture-entry title (getf trial :reason) (first (getf trial :arguments))
+                     (getf trial :lifecycle) (getf trial :call-evidence)
+                     (getf trial :case) (getf trial :condition-report))
+      (observation-entry title trial)))
+
+(defun recorded-failures (result)
+  "Return the failure entries RESULT records, in the order to show them.
+
+A generated run contributes its shrunk failure when there is one, else its
+first, and also the run error that stopped it when that is a different record:
+a cleanup that failed while a shrink candidate ran ends the run after the
+original failure was found, and both are kept.  A direct CHECK-CALL contributes
+its one observation when that did not pass.  A CHECK-FIXTURE contributes its
+recipe when the recipe did not pass, whether the target call failed or the
+fixture's setup or cleanup did.  Nothing here runs anything."
+  (typecase result
+    (property-result
+     (let* ((data (result-data result))
+            (shrunk (getf data :shrunk-failure))
+            (failure (or shrunk (getf data :failure)))
+            (run-error (getf data :run-error)))
+       (remove nil
+               (list (when failure
+                       (trial-entry (if shrunk
+                                        "failure (the shrunk failing observation)"
+                                        (format nil "failure (the first failing ~
+                                                     observation; no shrunk one is recorded)"))
+                                    failure))
+                     (when (and run-error (not (equal run-error failure)))
+                       (trial-entry (if failure
+                                        (format nil "run error (it stopped the run; ~
+                                                     recorded apart from the failure above)")
+                                        "run error (it stopped the run)")
+                                    run-error))))))
+    (call-check-result
+     (let ((observation (getf (call-check-data result) :observation)))
+       (when (member (getf observation :status) '(:failed :error))
+         (list (observation-entry "failure (the one checked call)" observation)))))
+    (fixture-check-result
+     (let ((data (fixture-check-data result)))
+       (when (member (getf data :status) '(:failed :error))
+         (list (fixture-entry "failure (the one checked recipe)"
+                              (getf data :reason) (getf data :recipe) (getf data :lifecycle)
+                              (getf data :observation)
+                              (getf (getf data :observation) :case) nil)))))))
 
 (defun failed-condition (failure)
   "Return (CLAUSE INDEX CASE) for the condition FAILURE records as not holding, or NIL.
@@ -197,39 +219,77 @@ digest was compared, never one looked up again by name."
     (:not-comparable "(name not shown: the declaration match could not be confirmed)")
     (:definition-missing "(name not shown: no definition is registered under this name)")))
 
-(defun failure-section (result match definition)
-  "Return the section describing the failure RESULT records, or NIL when it has none.
+(defun arguments-field (entry)
+  "Return the line showing the arguments ENTRY records, or why they are not shown."
+  (if (getf entry :fixture-p)
+      (let ((record (getf entry :arguments-record)))
+        (outline-field
+         "setup arguments"
+         (case (getf record :availability)
+           (:collected (as-form (getf record :value)))
+           ((nil) (as-absent "not recorded"))
+           (t (as-absent (format nil "not shown: ~(~S~) ~(~S~), type ~(~S~)"
+                                 (getf record :availability) (getf record :reason)
+                                 (getf record :type)))))))
+      (outline-field "arguments" (as-form (getf entry :arguments)))))
 
-The failed condition is shown by clause and index, as the result records it.
-Its name and documentation are read from DEFINITION, the object whose digest was
-compared, and only when MATCH is :DECLARATION-MATCHES: under another declaration
-the same index may name a different form, so the name is not guessed."
-  (let ((failure (selected-failure result)))
-    (when failure
-      (let ((condition (failed-condition failure)))
-        (outline-section
-         (getf failure :title)
-         (outline-field "reason" (as-form (getf failure :reason)))
-         (when (getf failure :case)
-           (outline-field "case" (as-form (getf failure :case))))
-         (when condition
-           (destructuring-bind (clause index case) condition
-             (let ((entry (when (eq match :declaration-matches)
-                            (condition-entry definition clause index case))))
-               (list
-                (outline-field "failed condition"
-                               (as-form clause) (format nil "form ~D" index)
-                               (if entry
-                                   (as-form (getf entry :name))
-                                   (as-absent (unnamed-reason match))))
-                (when (getf entry :documentation)
-                  (outline-field "condition doc" (getf entry :documentation)))))))
-         (when (getf failure :recipe-p)
-           (outline-field "recipe" (as-form (getf failure :recipe))))
-         (outline-field (if (getf failure :recipe-p) "setup arguments" "arguments")
-                        (if (getf failure :arguments-collected)
-                            (as-form (getf failure :arguments))
-                            (as-absent "not collected"))))))))
+(defun target-call-field (entry)
+  "Return the line saying what became of the target call in a fixture ENTRY."
+  (let ((call (getf entry :call)))
+    (outline-field
+     "target call"
+     (cond (call (as-form (getf call :status)))
+           ((null (getf entry :target-called))
+            (as-absent "not made: the fixture failed before the call"))
+           (t (as-absent "not recorded")))
+     (when (getf call :reason) (as-form (getf call :reason))))))
+
+(defun entry-section (entry match definition)
+  "Return the section for one failure ENTRY.
+
+The failed condition is shown by clause and index, as the target call records
+it.  Its name and documentation are read from DEFINITION, the object whose
+digest was compared, and only when MATCH is :DECLARATION-MATCHES: under another
+declaration the same index may name a different form, so the name is not
+guessed."
+  (let* ((call (getf entry :call))
+         (condition (when (member (getf call :status) '(:failed :error))
+                      (failed-condition call))))
+    (outline-section
+     (getf entry :title)
+     (outline-field "reason" (as-form (getf entry :reason)))
+     (when (getf entry :fixture-p)
+       (list
+        (mapcar (lambda (error)
+                  (outline-field "fixture error" (as-form (getf error :phase))
+                                 (as-form (getf error :condition-type))
+                                 (or (getf error :condition-report) "")))
+                (getf entry :lifecycle-errors))
+        (target-call-field entry)))
+     (when (and (not (getf entry :fixture-p)) (getf entry :condition-report))
+       (outline-field "condition" (getf entry :condition-report)))
+     (let ((case (or (getf entry :case) (getf call :case))))
+       (when case (outline-field "case" (as-form case))))
+     (when condition
+       (destructuring-bind (clause index case) condition
+         (let ((name (when (eq match :declaration-matches)
+                       (condition-entry definition clause index case))))
+           (list
+            (outline-field "failed condition"
+                           (as-form clause) (format nil "form ~D" index)
+                           (if name
+                               (as-form (getf name :name))
+                               (as-absent (unnamed-reason match))))
+            (when (getf name :documentation)
+              (outline-field "condition doc" (getf name :documentation)))))))
+     (when (getf entry :fixture-p)
+       (outline-field "recipe" (as-form (getf entry :recipe))))
+     (arguments-field entry))))
+
+(defun failure-section (result match definition)
+  "Return the sections for the failures RESULT records, or NIL when it records none."
+  (mapcar (lambda (entry) (entry-section entry match definition))
+          (recorded-failures result)))
 
 (defun result-section (result index policy registry)
   "Return the section describing RESULT, the INDEXth supplied for its subject.

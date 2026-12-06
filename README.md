@@ -496,7 +496,10 @@ keyword, is never read as a name.
 
 The name only labels the form. The forms run exactly as they would without names,
 in the same order and stopping at the first false one. A failure is still
-identified by the position of the form, so saved counterexamples keep matching.
+identified by the position of the form, so the failure signature is the same
+with or without names. Adding or changing a name does change the declaration
+digest, so `recheck-counterexample` reports `:definition-mismatch` for an
+artifact saved before the change.
 `function-spec-data` adds `:condition-names`, which lists one entry per form, in
 form order, and is present only when something is named:
 

@@ -13,7 +13,8 @@
                 #:*registry* #:make-hash-table-registry #:defspec-function
                 #:check-function #:result-data #:function-spec-data #:definition-digest
                 #:describe-function #:invalid-function-spec-form
-                #:check-call #:call-check-result-status #:check-fixture)
+                #:check-call #:call-check-result-status #:check-fixture
+                #:defgenerator #:defspec)
   (:import-from #:cl-spec/src/function-spec
                 #:resolve-function-spec)
   (:import-from #:cl-spec/src/function-spec-definition
@@ -146,6 +147,38 @@
                          (rest (and (eql 0 (search label trimmed))
                                     (string-trim " " (subseq trimmed (length label))))))
                     (equal rest value)))))
+
+(defvar *fixture-fault* nil
+  "When :SETUP or :CLEANUP, that phase of NC-FIXTURE-TARGET's fixture signals.")
+
+(defun nc-fixture-target (cell)
+  "Increment the integer in CELL by two, so every result has the cell's parity."
+  (incf (car cell) 2))
+
+(defun define-faulty-fixture ()
+  "Register NC-FIXTURE-TARGET with a fixture whose setup or cleanup fails on request,
+and a named postcondition the even results violate."
+  (defspec-function nc-fixture-target
+    (:args (cell (list-of (range integer 0 100) :min-length 1 :max-length 1)))
+    (:fixture (:isolation :fresh) (:version 1)
+     (:recipe (start (range integer 0 10)))
+     (:setup (context)
+       (declare (ignore context))
+       (when (eq *fixture-fault* :setup) (error "setup failed"))
+       (list (list (+ 10 start))))
+     (:cleanup (context)
+       (declare (ignore context))
+       (when (eq *fixture-fault* :cleanup) (error "cleanup failed"))))
+    (:returns integer)
+    (:post ((:odd "The result is odd.") (oddp result)))))
+
+(defclass nc-opaque () ()
+  (:documentation "An object a fixture record cannot freeze."))
+
+(defun nc-opaque-target (object)
+  "Return 2 for any OBJECT."
+  (declare (ignore object))
+  2)
 
 (defun define-fixture-bump ()
   "Register NC-WRONG-BUMP with a fixture whose recipe START :SETUP turns into a cell
@@ -405,4 +438,71 @@ holding 10 + START, and a named postcondition the even results violate."
                          result match compared))))
           (ok (search ":exact-deduction" section :test #'char-equal))
           (ok (not (search ":renamed" section :test #'char-equal))))))))
+
+(deftest describe-function-shows-why-a-fixture-recipe-failed
+  (let ((*registry* (make-hash-table-registry)))
+    (define-faulty-fixture)
+    (flet ((text (recipe fault)
+             (let ((*fixture-fault* fault))
+               (describe-text 'nc-fixture-target :detail :evidence
+                              :results (list (check-fixture 'nc-fixture-target recipe))))))
+      (testing "a setup that failed before the call"
+        (let ((text (text 3 :setup)))
+          (ok (field-line-p text "reason" ":fixture-setup-error"))
+          (ok (field-line-p text "fixture error" ":setup simple-error setup failed"))
+          (ok (search "not made: the fixture failed before the call" text))
+          (ok (field-line-p text "recipe" "3"))))
+      (testing "a cleanup that failed after the call passed"
+        (let ((text (text 3 :cleanup)))
+          (ok (field-line-p text "reason" ":fixture-cleanup-error"))
+          (ok (field-line-p text "fixture error" ":cleanup simple-error cleanup failed"))
+          (ok (field-line-p text "target call" ":passed"))
+          (ok (field-line-p text "setup arguments" "((13))"))))
+      (testing "a cleanup that failed after the call broke a named condition"
+        (let ((text (text 4 :cleanup)))
+          (ok (field-line-p text "reason" ":fixture-cleanup-error"))
+          (ok (field-line-p text "target call" ":failed :postcondition"))
+          (ok (search ":post form 0 :odd" text))
+          (ok (field-line-p text "recipe" "4")))))))
+
+(deftest describe-function-shows-the-run-error-beside-the-failure
+  ;; The original recipe 10 fails the named :POST; the cleanup of the shrink
+  ;; candidate 5 then fails and stops the run.  Both records are shown.
+  (let ((*registry* (make-hash-table-registry)))
+    (defgenerator nc-abort-recipes ()
+      (:shrink (value) (declare (ignore value)) '(5 1))
+      10)
+    (defspec nc-abort-recipe integer (:generator nc-abort-recipes))
+    (defspec-function nc-fixture-target
+      (:args (cell (list-of (range integer 0 100) :min-length 1 :max-length 1)))
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (recipe nc-abort-recipe))
+       (:setup (context) (declare (ignore context)) (list (list recipe)))
+       (:cleanup (context)
+         (declare (ignore context))
+         (when (= recipe 5) (error "cleanup failed"))))
+      (:returns integer)
+      (:post ((:odd "The result is odd.") (oddp result))))
+    (let* ((result (check-function 'nc-fixture-target :trials 1 :seed 3))
+           (text (describe-text 'nc-fixture-target :detail :evidence :results (list result)))
+           (run-error (search "run error (it stopped the run" text)))
+      (ok (eq :error (getf (result-data result) :status)))
+      (ok run-error)
+      (ok (search ":post form 0 :odd" text :end2 run-error))
+      (ok (search "recipe            10" text :end2 run-error))
+      (ok (search ":fixture-cleanup-error" text :start2 run-error))
+      (ok (search "recipe           5" text :start2 run-error)))))
+
+(deftest describe-function-says-why-setup-arguments-are-not-shown
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec-function nc-opaque-target
+      (:args (object t))
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (n (range integer 0 3)))
+       (:setup (context) (declare (ignore context)) (list (make-instance 'nc-opaque)))
+       (:cleanup (context) (declare (ignore context)) nil))
+      (:returns integer)
+      (:post ((:odd) (oddp result))))
+    (let ((text (describe-text 'nc-opaque-target :detail :evidence
+                               :results (list (check-fixture 'nc-opaque-target 1)))))
+      (ok (field-line-p text "setup arguments"
+                        "not shown: :unavailable :opaque-value, type nc-opaque")))))
 

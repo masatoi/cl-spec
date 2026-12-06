@@ -2327,11 +2327,15 @@ CONDITION := FORM | ((KEYWORD) FORM) | ((KEYWORD DOCSTRING) FORM)
 - 名前を取り除いた形式の列を、名前が無い場合と同じ順序・同じ短絡で評価する。
   名前は評価に関与しない。
 - 失敗の同一性は形式位置のまま変えない（`(:post-form I)`、`(:state-postcondition I)`）。
-  縮小・反例artifact・`failure-identities-match-p`の判定は名前の有無で変わらない。
+  縮小中の候補の判定と`failure-identities-match-p`は名前の有無で変わらない。ただし名前の
+  追加・変更は宣言digestを変えるので、変更前に保存した反例artifactの
+  `recheck-counterexample`は`:definition-mismatch`を返す。
 - 結果の記録（`result-data`、state evidence）には名前を加えない。名前は宣言の側にあり、
   形式位置から引く。`describe-function`は、結果の宣言digestが現在の定義と一致する
   ときだけ、その照合に使った定義オブジェクトから名前を引く。fixture付きの実行では
-  recipeと`:setup`が組み立てた実引数を分けて示す。
+  recipeと`:setup`が組み立てた実引数を分けて示し、setup・cleanupの失敗理由を
+  対象呼び出しの結果と並べて示す。生成実行で縮小を止めた`:run-error`は、元の失敗と
+  別の項目として示す。
 
 ### introspectionとdigest
 

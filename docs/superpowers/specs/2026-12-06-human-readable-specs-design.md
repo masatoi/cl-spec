@@ -767,3 +767,11 @@ seed の印字（呼び出し側の `*print-base*` で `seed 10` になる）は
 | P2 名前の無い表で digest が変わる | どの形式にも名前の無い節の表は検証後に取り除く |
 | `:not-comparable` の文言、guard エラーで「counterexample」と呼ぶ見出し | 「宣言の一致を確認できない」に改め、見出しを「failing observation」にした |
 
+### 16.2 PR #237 再レビューへの対応
+
+| 指摘 | 対応 |
+|---|---|
+| P2 setup・cleanup の失敗理由が表示されない | 表示は対象呼び出しの記録だけでなく、fixture 全体の `:reason` と lifecycle のエラー（段階・condition 型・報告）を読む。setup が失敗したときは「対象を呼んでいない」と書き、cleanup が失敗したときは対象呼び出しの結果（`:passed`、または名前付きの失敗した条件）を並べる。生成実行では `:run-error` を元の失敗とは別の項目として表示する |
+| P3 不透明な実引数が `not collected` になる | 保存された可用性・理由・型を `not shown: :unavailable :opaque-value, type T` のように表示する |
+| P3 README の「保存済みの反例は照合を保つ」 | 保たれるのは失敗シグネチャであり、名前の追加・変更で digest が変わり `recheck-counterexample` は `:definition-mismatch` を返す、と明記した（README と仕様書 §17.5） |
+
