@@ -234,15 +234,20 @@ standard handler keeps it."))
            :reader invalid-argument-reason
            :documentation "Why the value was refused when its type alone does not say,
 or NIL."))
+  (:default-initargs :expected-type t)
   (:report (lambda (condition stream)
              (with-bounded-printing (:one-line t)
-               (let ((report
-                       (format nil "~S was given ~S as ~S, which is not of type ~S~@[: ~A~]."
-                               (abbreviate-for-print (invalid-argument-operator condition))
-                               (abbreviate-for-print (type-error-datum condition))
-                               (abbreviate-for-print (invalid-argument-argument condition))
-                               (abbreviate-for-print (type-error-expected-type condition))
-                               (abbreviate-for-print (invalid-argument-reason condition)))))
+               (let* ((expected-type (type-error-expected-type condition))
+                      (type-clause (unless (eq expected-type t)
+                                     (format nil ", which is not of type ~S"
+                                             (abbreviate-for-print expected-type))))
+                      (report
+                        (format nil "~S was given ~S as ~S~@[~A~]~@[: ~A~]."
+                                (abbreviate-for-print (invalid-argument-operator condition))
+                                (abbreviate-for-print (type-error-datum condition))
+                                (abbreviate-for-print (invalid-argument-argument condition))
+                                type-clause
+                                (abbreviate-for-print (invalid-argument-reason condition)))))
                  ;; Even without pretty printing, data can contain literal line breaks.
                  (write-string
                   (nsubstitute-if
@@ -252,11 +257,12 @@ or NIL."))
                                    (< code 32) (member code '(127 133 8232 8233)))))
                    report)
                   stream)))))
-  (:documentation "Signalled when a public operator is called with an argument of the wrong type.
+  (:documentation "Signalled when a public operator refuses an argument.
 
 Inherits from both roots, as UNBOUND-TARGET does: a caller trapping the framework
 through CL-SPEC-ERROR (§21) catches it, and a caller who wrote the standard
 TYPE-ERROR handler still reads TYPE-ERROR-DATUM and TYPE-ERROR-EXPECTED-TYPE.
+The expected type defaults to T for refusals described by REASON alone.
 OPERATOR and ARGUMENT say which call and which parameter were refused."))
 
 (define-condition no-generator-backend (cl-spec-error)

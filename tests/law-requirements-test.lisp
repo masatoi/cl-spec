@@ -141,6 +141,19 @@
                   (defrequirements operation (:requires effect))))
     (ok (signals (macroexpand-1 form) 'invalid-argument))))
 
+(deftest malformed-law-declarations-report-the-syntax-error
+  (let ((report (handler-case (progn (macroexpand-1 '(deflaw effect)) nil)
+                  (invalid-argument (condition) (princ-to-string condition)))))
+    (ok (search "expected a :REVISION clause" report))
+    (ok (not (search "not of type" report)))))
+
+(deftest invalid-law-values-report-the-registration-error
+  (let ((*registry* (make-hash-table-registry)))
+    (let ((report (handler-case (progn (deflaw effect (:revision 0)) nil)
+                    (invalid-argument (condition) (princ-to-string condition)))))
+      (ok (search "expected a positive integer" report))
+      (ok (not (search "not of type" report))))))
+
 (deftest resolves-namespaces-diamonds-and-scopes
   (flet ((build (reverse-p)
            (let ((*registry* (make-hash-table-registry)))
