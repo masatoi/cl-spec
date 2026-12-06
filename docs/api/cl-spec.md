@@ -2,11 +2,11 @@
 
 Semantic IR, validation, structured explain, introspection, registry and the DSL.
 
-System `cl-spec`, 312 exported symbols. Docstrings are reproduced from the source; accessor entries use their class slot's documentation, and a leading summary paragraph is followed by the rest of the docstring verbatim.
+System `cl-spec`, 315 exported symbols. Docstrings are reproduced from the source; accessor entries use their class slot's documentation, and a leading summary paragraph is followed by the rest of the docstring verbatim.
 
 ## Contents
 
-**Macros**: [`defgenerator`](#defgenerator) · [`defproperty`](#defproperty) · [`defspec`](#defspec) · [`defspec-function`](#defspec-function) · [`defstate-machine`](#defstate-machine) · [`with-deadline-checkpoint`](#with-deadline-checkpoint)
+**Macros**: [`defgenerator`](#defgenerator) · [`deflaw`](#deflaw) · [`deflaw-set`](#deflaw-set) · [`defproperty`](#defproperty) · [`defrequirements`](#defrequirements) · [`defspec`](#defspec) · [`defspec-function`](#defspec-function) · [`defstate-machine`](#defstate-machine) · [`with-deadline-checkpoint`](#with-deadline-checkpoint)
 
 **Functions**: [`assess-evidence`](#assess-evidence) · [`assess-requirements`](#assess-requirements) · [`call-check-data`](#call-check-data) · [`call-check-result-failure-phase`](#call-check-result-failure-phase) · [`call-check-result-status`](#call-check-result-status) · [`capture-error-data`](#capture-error-data) · [`case-selection-error-data`](#case-selection-error-data) · [`check-call`](#check-call) · [`check-contracts`](#check-contracts) · [`check-deadline`](#check-deadline) · [`check-fixture`](#check-fixture) · [`check-function`](#check-function) · [`check-function-with-examples`](#check-function-with-examples) · [`check-requirements`](#check-requirements) · [`check-state-machine`](#check-state-machine) · [`clear-registry`](#clear-registry) · [`compile-explainer`](#compile-explainer) · [`compile-validator`](#compile-validator) · [`counterexample-artifact-data`](#counterexample-artifact-data) · [`coverage-schema`](#coverage-schema) · [`current-generator-backend`](#current-generator-backend) · [`definition-digest`](#definition-digest) · [`definition-metadata`](#definition-metadata) · [`describe-function`](#describe-function) · [`describe-property`](#describe-property) · [`describe-requirements`](#describe-requirements) · [`describe-spec`](#describe-spec) · [`deserialize-counterexample-artifact`](#deserialize-counterexample-artifact) · [`evidence-summary`](#evidence-summary) · [`explain`](#explain) · [`explain-data`](#explain-data) · [`failure-identities-match-p`](#failure-identities-match-p) · [`find-function-spec`](#find-function-spec) · [`find-generator`](#find-generator) · [`find-property`](#find-property) · [`find-spec`](#find-spec) · [`fixture-check-data`](#fixture-check-data) · [`format-check-summary`](#format-check-summary) · [`function-check-result-function`](#function-check-result-function) · [`function-spec-argument-schema`](#function-spec-argument-schema) · [`function-spec-data`](#function-spec-data) · [`generation-budget-exhausted-attempts`](#generation-budget-exhausted-attempts) · [`generation-budget-exhausted-budget`](#generation-budget-exhausted-budget) · [`generation-budget-exhausted-path`](#generation-budget-exhausted-path) · [`generation-budget-exhausted-phase`](#generation-budget-exhausted-phase) · [`generation-budget-exhausted-rejections`](#generation-budget-exhausted-rejections) · [`generator-for`](#generator-for) · [`judge-contract-result`](#judge-contract-result) · [`list-function-specs`](#list-function-specs) · [`list-generators`](#list-generators) · [`list-properties`](#list-properties) · [`list-requirement-targets`](#list-requirement-targets) · [`list-specs`](#list-specs) · [`make-counterexample-artifact`](#make-counterexample-artifact) · [`make-hash-table-registry`](#make-hash-table-registry) · [`make-trial-observation`](#make-trial-observation) · [`normalize-spec-form`](#normalize-spec-form) · [`observation-failure-p`](#observation-failure-p) · [`properties-for`](#properties-for) · [`properties-with-tag`](#properties-with-tag) · [`property-data`](#property-data) · [`property-result-explanation`](#property-result-explanation) · [`property-result-failure-reason`](#property-result-failure-reason) · [`property-result-failure-signature`](#property-result-failure-signature) · [`recheck-counterexample`](#recheck-counterexample) · [`register-function-spec`](#register-function-spec) · [`register-generator`](#register-generator) · [`register-hash-table-state-observer`](#register-hash-table-state-observer) · [`register-law`](#register-law) · [`register-law-set`](#register-law-set) · [`register-property`](#register-property) · [`register-requirements`](#register-requirements) · [`register-spec`](#register-spec) · [`register-state-observer`](#register-state-observer) · [`replay-property`](#replay-property) · [`requirements-data`](#requirements-data) · [`result-data`](#result-data) · [`run-properties`](#run-properties) · [`run-property`](#run-property) · [`sample`](#sample) · [`schema-info`](#schema-info) · [`semantic-data`](#semantic-data) · [`serialize-counterexample-artifact`](#serialize-counterexample-artifact) · [`source-location-file`](#source-location-file) · [`source-location-package`](#source-location-package) · [`spec-data`](#spec-data) · [`state-post-error-data`](#state-post-error-data) · [`tagged-union-branch`](#tagged-union-branch) · [`trial-observation-arguments`](#trial-observation-arguments) · [`trial-observation-arguments-mutated-p`](#trial-observation-arguments-mutated-p) · [`trial-observation-case`](#trial-observation-case) · [`trial-observation-condition`](#trial-observation-condition) · [`trial-observation-condition-report`](#trial-observation-condition-report) · [`trial-observation-explanation`](#trial-observation-explanation) · [`trial-observation-outcome`](#trial-observation-outcome) · [`trial-observation-reason`](#trial-observation-reason) · [`trial-observation-signature`](#trial-observation-signature) · [`trial-observation-state`](#trial-observation-state) · [`trial-observation-status`](#trial-observation-status) · [`trial-observation-value`](#trial-observation-value) · [`validate`](#validate) · [`validp`](#validp)
 
@@ -61,6 +61,24 @@ BODY is called for a value, so a body that returns a check-it generator produces
 that object as the value rather than drawing from it.
 ```
 
+<a name="deflaw"></a>
+### deflaw
+
+*Macro* · `(name &body clauses)`
+
+Register NAME as a law in the current registry.
+An optional documentation string precedes a required (:REVISION N) and an
+optional (:HELPERS NAME ...). Revision and helper names are literal data.
+
+<a name="deflaw-set"></a>
+### deflaw-set
+
+*Macro* · `(name &body clauses)`
+
+Register NAME as a law set in the current registry.
+Use (:LAW NAME &amp;REST SCOPE) for a scoped obligation, (:LAWS NAME ...) for one
+or more unscoped obligations, and (:LAW-SET NAME) for a nested set.
+
 <a name="defproperty"></a>
 ### defproperty
 
@@ -87,6 +105,16 @@ After the first non-option form, remaining forms are ordinary Lisp code.
     (:kind :monotonicity)
     (> (+ x y) x))
 ```
+
+<a name="defrequirements"></a>
+### defrequirements
+
+*Macro* · `(target &body clauses)`
+
+Register TARGET's law requirements in the current registry.
+Use (:INCLUDE SET ...) for one or more sets, (:BIND OBLIGATION SPECIFICATION)
+for each typed binding, and optionally (:POLICY PLIST). An OBLIGATION is
+(:LAW NAME &amp;REST SCOPE) or a bare NAME for the exact unscoped obligation.
 
 <a name="defspec"></a>
 ### defspec
@@ -3273,12 +3301,13 @@ Signalled when an IR node has no generation strategy on this backend.
 
 *Condition* · extends cl-spec-error, type-error
 
-Signalled when a public operator is called with an argument of the wrong type.
+Signalled when a public operator refuses an argument.
 
 ```text
 Inherits from both roots, as UNBOUND-TARGET does: a caller trapping the framework
 through CL-SPEC-ERROR (§21) catches it, and a caller who wrote the standard
 TYPE-ERROR handler still reads TYPE-ERROR-DATUM and TYPE-ERROR-EXPECTED-TYPE.
+The expected type defaults to T for refusals described by REASON alone.
 OPERATOR and ARGUMENT say which call and which parameter were refused.
 ```
 
