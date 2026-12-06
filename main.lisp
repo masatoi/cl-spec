@@ -16,6 +16,8 @@
                 #:requirements-data #:list-requirement-targets)
   (:export #:register-law #:register-law-set #:register-requirements
            #:requirements-data #:list-requirement-targets)
+  (:import-from #:cl-spec/src/law-requirements-dsl #:deflaw #:deflaw-set #:defrequirements)
+  (:export #:deflaw #:deflaw-set #:defrequirements)
   (:import-from #:cl-spec/src/requirement-check #:assess-requirements #:check-requirements)
   (:export #:assess-requirements #:check-requirements)
   (:import-from #:cl-spec/src/coverage

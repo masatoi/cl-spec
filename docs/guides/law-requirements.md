@@ -62,19 +62,28 @@ objects by identity.
   (:trials (:normal 10))
   (cl-spec/laws:idempotent-p #'canonicalize-label label))
 
-(cl-spec:register-law 'idempotency :revision 1
-                     :description "A second application preserves the result."
-                     :helpers '(cl-spec/laws:idempotent-p))
-(cl-spec:register-law-set 'label-laws
-  '((:law idempotency :domain :sample-labels :observation :result)))
-(cl-spec:register-law-set 'normalization-laws '((:law-set label-laws)))
-(cl-spec:register-requirements 'canonicalize-label '(normalization-laws)
-  :bindings '(((:law idempotency :observation :result :domain :sample-labels)
-               (:property label-canonicalization-is-idempotent)))
-  :policy '(:policy-version 1
-            :requirements ((:kind :min-checked-trials :count 10))))
+(cl-spec:deflaw idempotency
+  "A second application preserves the result."
+  (:revision 1)
+  (:helpers cl-spec/laws:idempotent-p))
+(cl-spec:deflaw-set label-laws
+  (:law idempotency :domain :sample-labels :observation :result))
+(cl-spec:deflaw-set normalization-laws
+  (:law-set label-laws))
+(cl-spec:defrequirements canonicalize-label
+  (:include normalization-laws)
+  (:bind (:law idempotency :observation :result :domain :sample-labels)
+         (:property label-canonicalization-is-idempotent))
+  (:policy (:policy-version 1
+            :requirements ((:kind :min-checked-trials :count 10)))))
 (cl-spec:check-requirements 'canonicalize-label :seeds '(42))
 ```
+
+All three macros take literal declaration data and register it in `*registry*`.
+Use `(:laws law-a law-b)` to group unscoped obligations in a set.
+`(:include set-a set-b)` names law sets. In a `:bind` clause, a bare law name
+matches the exact obligation with all five scope fields omitted. Spell out the
+law and scope when binding a scoped obligation.
 
 The law name, scope and target form the obligation's identity. Scope accepts
 `:parameters`, `:condition`, `:domain`, `:observation` and
@@ -107,8 +116,14 @@ explicitly binds it.
 
 ## Public API
 
+The macros call the corresponding registration functions. Use the functions
+for declarations assembled from data or to pass an explicit registry.
+
 | API | Purpose |
 |---|---|
+| `deflaw name [documentation] (:revision n) [(:helpers name ...)]` | Declare a named law and its revision. |
+| `deflaw-set name &body clauses` | Compose scoped laws, unscoped laws and nested law sets. |
+| `defrequirements target &body clauses` | Include law sets, bind obligations and optionally declare an evidence policy. |
 | `register-law name &key revision description helpers registry` | Store a named law and its positive declared revision. |
 | `register-law-set name members &key registry` | Store typed law and law set references. |
 | `register-requirements target law-sets &key bindings policy registry` | Declare a target's obligations and version-one evidence policy. |
