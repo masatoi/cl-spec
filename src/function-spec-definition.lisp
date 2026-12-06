@@ -51,7 +51,8 @@
            #:function-case-outcome-spec #:function-case-postconditions
            #:function-case-postcondition-function #:function-case-post-value-variables
            #:function-case-state-postconditions #:function-case-state-postcondition-function
-           #:function-case-source-form #:register-function-spec #:state-observing-contract-p))
+           #:function-case-source-form #:register-function-spec #:state-observing-contract-p
+           #:function-spec-condition-names #:function-case-condition-names))
 
 (in-package #:cl-spec/src/function-spec-definition)
 
@@ -66,6 +67,82 @@
   (let ((*case-guard-analysis* (list (copy-tree form) predicate references)))
     (apply #'make-instance 'function-case :when-forms (list form) :when-function predicate
            initargs)))
+
+(defparameter *condition-name-clauses*
+  '((:preconditions . :pre) (:postconditions . :post) (:state-postconditions . :state-post))
+  "Each clause-forms initarg paired with the key its names table has in :CONDITION-NAMES.")
+
+(defun condition-names-problem (names clause-forms)
+  "Return why NAMES is not a condition-name table for CLAUSE-FORMS, or NIL.
+
+CLAUSE-FORMS is a plist from a clause key (:PRE, :POST or :STATE-POST) to that
+clause's forms; its keys are the clauses that may be named.  NAMES is a plist
+from some of those keys to a list aligned with the clause's forms: each entry is
+NIL for an unnamed form, or (:NAME KEYWORD) or (:NAME KEYWORD :DOCUMENTATION
+STRING).  A name is unique within its clause.  The table only labels forms: it
+never adds, removes or reorders one, so evaluation is that of the forms alone."
+  (cond
+    ((not (and (finite-list-p names) (definition-keyword-plist-p names)))
+     "condition names must be a keyword plist without duplicate clauses")
+    (t
+     (loop for (clause table) on names by #'cddr
+           for forms = (getf clause-forms clause :absent)
+           do (cond
+                ((eq forms :absent)
+                 (return (format nil "~S conditions cannot be named here" clause)))
+                ((not (and (finite-list-p table) (= (length table) (length forms))))
+                 (return (format nil "the ~S names must align one to one with its forms"
+                                 clause)))
+                (t
+                 (let ((seen '()))
+                   (dolist (entry table)
+                     (when entry
+                       (unless (and (finite-list-p entry)
+                                    (member (length entry) '(2 4))
+                                    (eq :name (first entry))
+                                    (keywordp (second entry))
+                                    (or (= 2 (length entry))
+                                        (and (eq :documentation (third entry))
+                                             (stringp (fourth entry)))))
+                         (return-from condition-names-problem
+                           (format nil "a ~S name must be (:NAME KEYWORD [:DOCUMENTATION STRING])"
+                                   clause)))
+                       (when (member (second entry) seen)
+                         (return-from condition-names-problem
+                           (format nil "the condition name ~S appears twice in ~S"
+                                   (second entry) clause)))
+                       (push (second entry) seen))))))))))
+
+(defun named-clauses-only (names)
+  "Return NAMES without the clauses whose table names no form.
+
+A table of NILs labels nothing, and keeping it would put :CONDITION-NAMES into
+the projection and the digest of a contract that names nothing."
+  (loop for (clause table) on names by #'cddr
+        when (some #'identity table)
+          append (list clause table)))
+
+(defun keep-condition-names-current (initargs boundp names)
+  "Return INITARGS, adding the pruned :CONDITION-NAMES when forms change without names.
+
+BOUNDP says the object already has names, NAMES; a fresh object starts with none."
+  (if (and boundp
+           (not (loop for (key) on initargs by #'cddr thereis (eq key :condition-names)))
+           (loop for (initarg) in *condition-name-clauses*
+                 thereis (loop for (key) on initargs by #'cddr thereis (eq key initarg))))
+      (list* :condition-names (condition-names-after-change names initargs) initargs)
+      initargs))
+
+(defun condition-names-after-change (names initargs)
+  "Return NAMES without the tables of the clauses whose forms INITARGS replace.
+
+A programmatic reinitialization that supplies new forms without new names must
+not leave the old names labelling forms they were never written for."
+  (loop for (clause table) on names by #'cddr
+        unless (loop for (initarg . key) in *condition-name-clauses*
+                     thereis (and (eq key clause)
+                                  (loop for (k) on initargs by #'cddr thereis (eq k initarg))))
+          append (list clause table)))
 
 (defclass function-case ()
   ((owners :initform (make-hash-table :test #'eq :size 1
@@ -143,6 +220,13 @@ outcome contract passed, and it may accompany :SIGNALS.")
                                  :documentation "Compiled case state-post, or NIL.
 Sees the arguments and the contract's capture values.  To identify a failed
 form, return (values nil index :cl-spec-state-post-form-failure).")
+   (condition-names :initarg :condition-names
+                    :initform nil
+                    :reader function-case-condition-names
+                    :documentation "Names of the case's :POST and :STATE-POST forms, or NIL.
+A plist from :POST or :STATE-POST to a list aligned with that clause's forms,
+holding NIL or (:NAME KEYWORD [:DOCUMENTATION STRING]) per form.  Labels only:
+the forms and their compiled predicate are what is checked.")
    (source-form :initarg :source-form
                 :initform nil
                 :reader function-case-source-form
@@ -157,7 +241,7 @@ function spec and is never registered under its own name."))
 (defparameter *function-case-slot-names*
   '(name documentation-string when-forms when-function outcome-kind outcome-spec
     postconditions postcondition-function post-value-variables
-    state-postconditions state-postcondition-function source-form)
+    state-postconditions state-postcondition-function condition-names source-form)
   "Every slot of FUNCTION-CASE, for the rollback in SHARED-INITIALIZE :AROUND.")
 
 (defmethod definition-validation-slots append ((case function-case))
@@ -188,6 +272,9 @@ new post forms and a new compiled predicate as well."
       (error 'invalid-function-spec-form
              :form initargs
              :reason "Case post-value binding changes require new forms and a compiled predicate.")))
+  (setf initargs (keep-condition-names-current initargs (slot-boundp case 'condition-names)
+                                                (and (slot-boundp case 'condition-names)
+                                                     (function-case-condition-names case))))
   (call-with-definition-rollback
    case (lambda () (apply #'call-next-method case slot-names initargs))))
 
@@ -289,6 +376,13 @@ predicate without its form would run while introspection reported no such clause
       (refuse "a case state-post predicate must be a function"))
     (unless (finite-definition-form-p (function-case-source-form case))
       (refuse "a case source form must be an acyclic finite form"))
+    (let ((problem (condition-names-problem
+                    (function-case-condition-names case)
+                    (list :post (function-case-postconditions case)
+                          :state-post (function-case-state-postconditions case)))))
+      (when problem (refuse problem))
+      (setf (slot-value case 'condition-names)
+            (named-clauses-only (function-case-condition-names case))))
     (let ((kind (function-case-outcome-kind case))
           (spec (function-case-outcome-spec case)))
       (setf (slot-value case 'outcome-spec)
@@ -441,7 +535,15 @@ Runs only after the outcome contract passed, and only for a contract without
                                  :documentation "Compiled case-less state-post, or NIL.
 Sees the arguments and the capture values, and no implicit RESULT, condition or
 raw outcome.  To identify a failed form, return
-(values nil index :cl-spec-state-post-form-failure)."))
+(values nil index :cl-spec-state-post-form-failure).")
+   (condition-names :initarg :condition-names
+                    :initform nil
+                    :reader function-spec-condition-names
+                    :documentation "Names of the :PRE, :POST and :STATE-POST forms, or NIL.
+A plist from :PRE, :POST or :STATE-POST to a list aligned with that clause's
+forms, holding NIL or (:NAME KEYWORD [:DOCUMENTATION STRING]) per form.  Labels
+only: the forms and their compiled predicates are what is checked, so a failure
+is still identified by its form's index, and the name is found through it."))
   (:documentation "A contract attached to an existing function by name.
 
 The function is never redefined, so an existing codebase adopts cl-spec one
@@ -452,7 +554,7 @@ function at a time (specification §3.2)."))
     precondition-function postcondition-function post-value-variables documentation-string
     source-form source-location case-guard-package metadata cases
     capture-bindings capture-functions state-postconditions state-postcondition-function
-    call-layout-cache call-layout-declarations call-layout-bindings-snapshot)
+    condition-names call-layout-cache call-layout-declarations call-layout-bindings-snapshot)
   "Every slot of FUNCTION-SPEC, for the rollback in SHARED-INITIALIZE :AROUND.")
 
 (defmethod definition-validation-slots append ((contract function-spec))
@@ -503,6 +605,10 @@ function at a time (specification §3.2)."))
           (error 'invalid-function-spec-form :form initargs
                  :reason (format nil "changing :capture-bindings requires new ~S ~
 and the compiled predicates that read the capture values" key))))))
+  (setf initargs (keep-condition-names-current
+                  initargs (slot-boundp contract 'condition-names)
+                  (and (slot-boundp contract 'condition-names)
+                       (function-spec-condition-names contract))))
   (call-with-definition-rollback
    contract (lambda () (apply #'call-next-method contract slot-names initargs))))
 
@@ -700,6 +806,14 @@ would run while introspection reported no such clause"
         (refuse (or (function-spec-state-postconditions contract)
                     (function-spec-state-postcondition-function contract))
                 state)))
+    (let ((problem (condition-names-problem
+                    (function-spec-condition-names contract)
+                    (list :pre (function-spec-preconditions contract)
+                          :post (function-spec-postconditions contract)
+                          :state-post (function-spec-state-postconditions contract)))))
+      (when problem (refuse (function-spec-condition-names contract) problem))
+      (setf (slot-value contract 'condition-names)
+            (named-clauses-only (function-spec-condition-names contract))))
     ;; Cases are validated here, not only at their own construction, because a
     ;; contract can be built with case objects that were made earlier and their
     ;; :post-values names can only be checked against this contract's arguments.

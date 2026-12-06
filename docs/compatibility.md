@@ -16,7 +16,7 @@ reserved for the implementation. [Generation and shrinking](../README.md#known-l
 
 | Operation | Supported entry points |
 |---|---|
-| Declarations | `defspec`, `defgenerator`, `defproperty`, `defspec-function`, `defstate-machine` and their documented DSL forms, including named cases, custom generators and shrinkers, capture and state-post clauses, and fresh fixtures |
+| Declarations | `defspec`, `defgenerator`, `defproperty`, `defspec-function`, `defstate-machine` and their documented DSL forms, including named cases, named conditions, custom generators and shrinkers, capture and state-post clauses, and fresh fixtures |
 | Validation and explanation | `normalize-spec-form`, `validp`, `validate`, `compile-validator`, `compile-explainer`, `explain-data`, `explain`, and dynamic binding of `*reference-depth-limit*` |
 | Registry and name resolution | `hash-table-registry`, `make-hash-table-registry`, `*registry*`, `find-spec`, `find-generator`, `find-property`, `find-function-spec`, `list-specs`, `list-generators`, `list-properties`, `list-function-specs`, `register-spec`, `register-generator`, `register-property`, `register-function-spec`, `properties-for`, `properties-with-tag`, `clear-registry` |
 | Definition introspection | `spec-data`, `property-data`, `function-spec-data`, `semantic-data`, `schema-info`, `definition-digest`, `definition-metadata`, `definition-description`, `source-location-file`, `source-location-package`, `spec-kind`, `spec-children`, `tagged-union-branch` |
@@ -27,6 +27,13 @@ reserved for the implementation. [Generation and shrinking](../README.md#known-l
 | Contract suites | `check-contracts` |
 | Saved evidence and coverage | `evidence-summary`, `assess-evidence`, `coverage-schema`, `coverage-data`, `format-check-summary` |
 | Counterexamples | `counterexample-artifact`, `make-counterexample-artifact`, `counterexample-artifact-data`, `serialize-counterexample-artifact`, `deserialize-counterexample-artifact`, `recheck-counterexample`, `observation-failure-p`, `failure-identities-match-p` |
+
+In `:pre`, `:post`, `:post-values` and `:state-post`, an element whose first
+element is a list headed by a keyword, `((NAME [DESCRIPTION]) FORM)`, is a named
+condition. No valid Lisp form has that shape, so an existing contract keeps its
+meaning. Naming a form adds `:condition-names` to `function-spec-data` and
+changes the declaration digest. It leaves the evaluated forms and the failure
+identity unchanged.
 
 Earlier versions accepted `(range nil 0 1)` as a real interval. This form now
 signals `invalid-spec-form` during normalization. Use `(range 0 1)` to keep

@@ -56,6 +56,25 @@
                        (mapcar (lambda (form) (outline-line (as-form form))) forms)
                        (outline-line (as-absent absent)))))
 
+(defun conditions-section (title forms names &optional (absent "none declared"))
+  "Return a section listing a clause's FORMS, labelled by NAMES where named.
+
+NAMES is the clause's table from :CONDITION-NAMES, aligned with FORMS, or NIL.
+A named form is shown under its name and documentation; an unnamed one as a
+bare line, exactly as a clause without names is shown.  The forms are the ones
+that run, in the order they run."
+  (if (null names)
+      (forms-section title forms absent)
+      (outline-section
+       title
+       (loop for form in forms
+             for entry in names
+             collect (if entry
+                         (outline-section (as-form (getf entry :name))
+                                          (documentation-line (getf entry :documentation))
+                                          (outline-line (as-form form)))
+                         (outline-line (as-form form)))))))
+
 (defun evidence-footer ()
   "Return the line a non-evidence view ends with."
   (outline-line
@@ -242,15 +261,18 @@ generator its spec declares."
    (when (getf case :post-value-variables)
      (outline-field "post values" (as-form (getf case :post-value-variables))))
    (when (getf case :postconditions)
-     (forms-section "post" (getf case :postconditions)))
+     (conditions-section "post" (getf case :postconditions)
+                         (getf (getf case :condition-names) :post)))
    (when (getf case :state-post)
-     (forms-section "state-post" (getf case :state-post)))))
+     (conditions-section "state-post" (getf case :state-post)
+                         (getf (getf case :condition-names) :state-post)))))
 
 (defun contract-sections (data)
   "Return the summary sections of a function contract's DATA."
   (list
    (arguments-section "Arguments (:args)" data)
-   (forms-section "Preconditions (:pre)" (getf data :preconditions))
+   (conditions-section "Preconditions (:pre)" (getf data :preconditions)
+                       (getf (getf data :condition-names) :pre))
    (when (getf data :capture)
      (outline-section "Observed before the call (:capture)"
                       (loop for binding in (getf data :capture)
@@ -269,9 +291,11 @@ generator its spec declares."
           (outline-section "Return value names (:post-values)"
                            (outline-line (as-form (getf data :post-value-variables)))))
         (unless (getf data :signals)
-          (forms-section "Postconditions (:post)" (getf data :postconditions)))
+          (conditions-section "Postconditions (:post)" (getf data :postconditions)
+                              (getf (getf data :condition-names) :post)))
         (when (getf data :state-post)
-          (forms-section "State after the call (:state-post)" (getf data :state-post)))))
+          (conditions-section "State after the call (:state-post)" (getf data :state-post)
+                              (getf (getf data :condition-names) :state-post)))))
    (when (getf data :modifies)
      (forms-section "Modified state (:modifies)" (getf data :modifies)))))
 

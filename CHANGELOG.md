@@ -13,6 +13,16 @@
   instead of an optional stream; they were stubs that always signalled
   `not-implemented`.
   [Design](docs/superpowers/specs/2026-12-06-human-readable-specs-design.md)
+- Name individual conditions. A form in `:pre`, `:post`, `:post-values` or
+  `:state-post` may be written `((NAME) FORM)` or
+  `((NAME "description") FORM)`, with a keyword name unique within its clause.
+  No valid Lisp form has that shape, so every existing contract keeps its
+  meaning, including a call to a function defined on a keyword. The forms run
+  as before and a failure keeps its position-based identity.
+  `function-spec-data` lists the names under `:condition-names`, and
+  `describe-function` shows them and the failed condition. Names and
+  descriptions are part of the declaration digest.
+  [Design](docs/superpowers/specs/2026-12-06-human-readable-specs-design.md)
 
 ## v1.1.1
 

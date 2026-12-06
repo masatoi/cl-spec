@@ -73,7 +73,8 @@ The callback owns call-schema validation and target outcome classification."
         (isolation (fixture-isolation fixture))
         ;; The wrapper can invoke this fixture's trial through a nested check.
         (candidate-phase (current-shrink-candidate-phase))
-        (saved nil) (working nil) (context (make-hash-table :test #'eq))
+        (saved nil) (recipe-recorded-p nil) (working nil)
+        (context (make-hash-table :test #'eq))
         (setup :not-started) (evaluation :not-started) (cleanup :not-started)
         (around :not-started)
         (state :not-acquired) (value nil) (errors nil) (reason nil) (condition nil))
@@ -88,7 +89,9 @@ The callback owns call-schema validation and target outcome classification."
                                               :state state :errors (reverse errors)
                                               :completion (if reason :aborted :completed)
                                               :isolation isolation)
-                                        (when around-function (list :around around)))))
+                                        (when around-function (list :around around))
+                                        (unless recipe-recorded-p
+                                          (list :recipe-availability :unavailable)))))
              (check-recipe-mutation ()
                (unless (or reason (same-value-p saved working))
                  (record-error :recipe :fixture-recipe-mutation
@@ -124,7 +127,9 @@ The callback owns call-schema validation and target outcome classification."
       (mark-run-phase :fixture-recipe)
       (handler-case
           (progn
-            (setf saved (copy-recipe recipe) working (copy-recipe recipe))
+            (setf saved (copy-recipe recipe)
+                  recipe-recorded-p t
+                  working (copy-recipe recipe))
             (unless (validp (fixture-recipe-spec fixture) working :registry registry)
               (error 'fixture-error :reason :recipe-schema))
             (unless (same-value-p saved working)

@@ -391,24 +391,27 @@ INLINE = string | (:form F) | (:name SYMBOL) | (:status KEYWORD) | (:absent STRI
 
 ### 6.1 Phase 2：名前付き条件と説明
 
-**構文。** ケースと同じ形を、`:pre`、`:post`、`:post-values`、`:state-post`
-の各要素で使えるようにする。
+**構文。** `:pre`、`:post`、`:post-values`、`:state-post` の各要素を、
+名前のリストと形式の組として書けるようにする。
 
 ```lisp
 (:post
-  (:non-negative (>= result 0))
-  (:exact-deduction "The balance decreases by exactly the amount."
-    (= result (- balance amount))))
+  ((:non-negative) (>= result 0))
+  ((:exact-deduction "The balance decreases by exactly the amount.")
+   (= result (- balance amount))))
 ```
 
-- 要素がキーワードを先頭に持つリストで、長さが 2 または 3 のとき、
-  名前付き条件として解釈する。3 のときは 2 番目が文字列である必要がある。
-  それ以外の要素は従来どおりのフォームである。
+- 第1要素がキーワードで始まるリストである 2 要素のリストを、名前付き条件として
+  解釈する。名前のリストは `(NAME)` か `(NAME "doc")` である。それ以外の要素は
+  従来どおりのフォームである。CL の複合形式の先頭はシンボルか lambda 式に
+  限られる（CLHS 3.1.2.1.2）ので、この形は従来有効だったどの形式とも重ならない。
+- 当初はケースと同じ `(NAME [DOC] FORM)` を採り、「SBCL では KEYWORD
+  パッケージがロックされている」ので既存の意味は変わらないと書いた。これは誤りで、
+  キーワードには大域にも局所（`flet`）にも関数を定義できる。PR #237 の
+  レビューで、`flet` で定義した `:positive` を使う `(:pre (:positive x))` が
+  名前付き条件と読み替えられ、事前条件が黙って `x` だけになることを確認した。
+  `fboundp` では局所関数を検出できないため、構文で区別する現在の形に改めた。
 - 名前付きと名前無しは一つの句の中で混在させてよい。
-- 先頭がキーワードの式は、現在も有効な関数呼び出しにならない。
-  SBCL では KEYWORD パッケージがロックされている。したがって既存の正しい
-  仕様の意味は変わらない。現在この形を書くと実行時に未定義関数エラーになるが、
-  その誤用だけが意味を変える。この点は CHANGELOG に記載する。
 - 名前は句ごとにスコープを持つ。同じ句の中での重複は定義時エラーにする。
   句をまたぐ同名は許すが、表示とデータでは `(:post :name)` のように
   句を併記する。ケース内の条件は、ケース名と句名で限定される。
@@ -419,17 +422,22 @@ INLINE = string | (:form F) | (:name SYMBOL) | (:status KEYWORD) | (:absent STRI
   `(values nil INDEX TAG)` はそのまま保つ。名前の表は index から引く。
 - 失敗シグネチャは変えない。今の形 `(:post-form I)` を保つので、
   反例 artifact と `failure-identities-match-p` の互換性が保たれる。
-  名前は explanation と state evidence に `:condition-name` として追加する。
+- 当初は名前を explanation と state evidence に `:condition-name` として加える
+  予定だった。しかし postcondition の explanation `(:post-form I)` は失敗
+  シグネチャにそのまま埋め込まれ、反例の照合も形を厳密に見ている。結果の記録には
+  名前を加えず、名前は宣言の側に置いて形式位置から引く。人間向けには
+  `describe-function :detail :evidence` が、結果の宣言 digest が現在の定義と
+  一致するときに限り、失敗した形式の名前を表示する。
 - 未評価の条件を成功として扱わない。短絡で評価されなかった後続の条件は、
   データに含めない（評価済みの範囲は index が示す）。
 
 **IR とデータ。**
 
-- 関数契約とケースに、index 順の条件名の表を持たせる。表は
-  `(:name KW :documentation STRING-OR-NIL)` または NIL の列である。
-- `function-spec-data` は、名前付きの条件があるときだけ
-  `:precondition-names`、`:postcondition-names`、`:state-post-names` を出す。
-  名前付き条件が一つも無い契約の投影は変わらない。
+- 関数契約とケースに、index 順の条件名の表を持たせる。表は節から列への
+  plist で、各要素は `(:name KW [:documentation STRING])` または NIL である。
+- `function-spec-data` は、名前付きの条件があるときだけ `:condition-names`
+  （上の plist）を出す。当初案の節ごとの 3 キーより、宣言と同じ形を一つのキーで
+  出すほうが単純なので改めた。名前付き条件が一つも無い契約の投影は変わらない。
 - `:preconditions` などの既存キーは、名前を取り除いた式の列のまま保つ。
 
 **fingerprint。** 名前と説明は digest に含める（既存の docstring と同じ方針）。
@@ -723,3 +731,47 @@ seed の印字（呼び出し側の `*print-base*` で `seed 10` になる）は
 `check-contracts` は seed を `(format nil "~D" seed)` で十進の文字列として保存するため、
 `~A` でも基数の影響を受けない。整数の seed が渡された場合にも十進で出るよう `~D` に
 替え、基数を変えても `seed 16` と出ることをテストで固定した。
+
+## 16. Phase 2 の実施記録（2026-12-06）
+
+§6.1 の方針で実装した。§6.1 には実装で判明した修正（構文を `((NAME [DOC]) FORM)` に改めたこと、
+結果の記録に名前を加えない判断、`:condition-names` 一つのキー）を反映済みである。
+
+- **DSL**（`src/dsl.lisp`）：`parse-condition-forms` が各節の要素を名前と形式に
+  分ける。形式の列は名前を取り除いたもので、以後のコンパイル（`expand-postcondition-forms`
+  など）は変えていない。
+- **定義**（`src/function-spec-definition.lisp`）：`function-spec` と `function-case`
+  に `condition-names` スロットを足した。検証は表の形、形式との整合、節内の
+  一意性を見る。手組みの再初期化で形式だけを置き換えた場合、その節の名前は消す。
+- **digest**：名前があるときだけ定義記述に `:condition-names` を加える。名前の無い
+  契約の digest は変わらない。
+- **表示**：`describe-function` は名前と説明を形式の上に出す。`:detail :evidence`
+  の結果ごとに失敗の節を出し、失敗した形式を節と位置で示す。宣言が一致する
+  ときだけ名前と説明を添え、一致しないときは「名前を示さない」と書く。
+- **テスト**（`tests/named-conditions-test.lisp`）：名前付きと名前無しの
+  契約が同じ seed で同じ状態・失敗シグネチャ・反例を返すこと（postcondition、
+  state-post、ケース）、投影、digest、再初期化、不正な表と構文の拒否、
+  キーワード先頭の呼び出しが形式のまま残ること、表示を確かめる。
+
+**後続 Phase の再評価。** 名前は宣言側にあり、Phase 5 の差分は `:condition-names`
+を構造として比較できる。説明だけの変更を「説明のみ」と分類する材料も揃った。
+
+### 16.1 PR #237 レビューへの対応
+
+| 指摘 | 対応 |
+|---|---|
+| P1 `flet` でキーワードに定義した述語の呼び出しが名前と読み替えられ、契約が黙って弱くなる | 再現を確認した。構文を `((NAME [DOC]) FORM)` に改め（§6.1）、`fboundp` による拒否を削除した。`flet` の `:positive` を使う事前条件が `-1` を拒否し続けることをテストで固定した |
+| P2 fixture 付きの結果で recipe が実引数として表示され、包まれた explanation から条件名を引けない | fixture の観測は可用性つきの記録から値を取り出し、`recipe` と `setup arguments`（`:setup` が組み立てた実引数）を別の行に出す |
+| P2 `check-call`・`check-fixture` の結果で失敗した条件が出ない | 両方の `:observation` から失敗の節を作る |
+| P2 digest の照合と名前の取得の間の再定義 | `declaration-match` が照合した定義オブジェクトを第 2 値で返し、名前はそのオブジェクトから引く |
+| P2 名前の無い表で digest が変わる | どの形式にも名前の無い節の表は検証後に取り除く |
+| `:not-comparable` の文言、guard エラーで「counterexample」と呼ぶ見出し | 「宣言の一致を確認できない」に改め、見出しを「failing observation」にした |
+
+### 16.2 PR #237 再レビューへの対応
+
+| 指摘 | 対応 |
+|---|---|
+| P2 setup・cleanup の失敗理由が表示されない | 表示は対象呼び出しの記録だけでなく、fixture 全体の `:reason` と lifecycle のエラー（段階・condition 型・報告）を読む。setup が失敗したときは「対象を呼んでいない」と書き、cleanup が失敗したときは対象呼び出しの結果（`:passed`、または名前付きの失敗した条件）を並べる。生成実行では `:run-error` を元の失敗とは別の項目として表示する |
+| P3 不透明な実引数が `not collected` になる | 保存された可用性・理由・型を `not shown: :unavailable :opaque-value, type T` のように表示する |
+| P3 README の「保存済みの反例は照合を保つ」 | 保たれるのは失敗シグネチャであり、名前の追加・変更で digest が変わり `recheck-counterexample` は `:definition-mismatch` を返す、と明記した（README と仕様書 §17.5） |
+

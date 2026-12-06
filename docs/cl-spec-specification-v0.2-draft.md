@@ -80,6 +80,7 @@
 | 一回限りの具象呼び出し検査 | 実装済み | `check-call`と`call-check-result`／`call-check-data`。generator・trial loop・shrinking・replayを使わず、呼び出し側が渡したraw引数リストを既存のsingle-trial経路で検査する。生引数の不正は`invalid-call-arguments`、`:pre`拒否は`:rejected`の結果。coreのみで動作しcheck-itを要求しない（§17.4） |
 | 名前付き条件別Function Spec | 実装済み | `defspec-function`の`:cases`。入力条件ごとに`:returns`か`:signals`を要求し、exclusiveに選択する。ケース別reportは`function-check-result-case-report`。ケース付きinstrumentationは非対応（§17.2） |
 | Custom generator DSL | 実装済み（最小範囲） | `defgenerator`（引数なしのみ）と`defspec`の`(:generator NAME)`節。パラメータ付きgeneratorは未対応、`defgenerator-for`は提供しない。生成値はspecに照らして再検証しない。ANDの生成元選択は§10・§73.4に従い、競合するcustom generator指定が一つだけならそれを優先してAND全体のvalidatorでfilterし、複数なら`generator-unavailable`とする。AND全体へのgenerator指定は可能 |
+| 名前付き条件 | 実装済み | `:pre`・`:post`・`:post-values`・`:state-post`の形式に`((KEYWORD [DOCSTRING]) FORM)`で名前と説明を付ける。評価と失敗同一性は変えず、`function-spec-data`の`:condition-names`と`describe-function`に現れる（§17.5） |
 | 事前観測・終了後の状態制約 | 実装済み | `defspec-function`の`:capture`と`:state-post`。`:fixture`を持たない状態観測契約は、縮小・過去の結果からのreplay・反例artifactとしての保存・instrumentationの対象外（§17.3） |
 | Fixture | 実装済み（`:isolation :fresh` / `:around`） | `defspec-function`の`:fixture`と`check-fixture`。recipeを生成・縮小し、試行ごとにsetup／cleanupで新しい状態を作る。fixtureを持つ契約は縮小され、結果と反例artifactはschema version 2になる。呼び出し側のラッパーでトランザクションを適用できる（§73.5） |
 | 反例artifactと直接再検査 | 実装済み | `make-counterexample-artifact`、`serialize-counterexample-artifact`／`deserialize-counterexample-artifact`（reader を使わない有界codec）、`recheck-counterexample`。再生成によるreplayとは別の操作（§57、§73.5 addendum: counterexample artifacts） |
@@ -2299,6 +2300,56 @@ replay可能性を主張しない。状態を観測する契約を1回だけ検�
 freshな状態を明示的に用意する場合に限られ、その状態を再現・復元・永続化可能には
 しない。§17.3のstateful制限（縮小・replay・artifact・instrumentationの非対応）は
 変更しない。coreの`cl-spec`のみで動作し、check-it backendを要求しない。
+
+## 17.5 名前付き条件
+
+> **位置付け:** 実装済み。`:pre`、`:post`、`:post-values`、`:state-post`の各形式に、
+> 名前と説明を付けられる。ケース内の`:post`、`:post-values`、`:state-post`も同じ。
+
+### 構文
+
+```text
+CONDITION := FORM | ((KEYWORD) FORM) | ((KEYWORD DOCSTRING) FORM)
+```
+
+- 第1要素がキーワードで始まるリストである要素を、名前付き条件として読む。
+  CLの複合形式の先頭はシンボルかlambda式に限られる（CLHS 3.1.2.1.2）ので、
+  この形は有効な形式と重ならない。キーワードに大域・局所の関数が定義されていても、
+  `(:positive x)`のような呼び出しは従来どおり形式である。
+- 要素の長さは2、名前のリストの長さは1または2で、2番目は文字列である。条件形式に
+  文字列を置くことはできない。
+- 名前は節ごとに一意である。別の節や別のケースでは同じ名前を使ってよい。
+- 名前付きと名前無しを一つの節に混在させてよい。
+- `defproperty`の本体は対象外である。
+
+### 意味論
+
+- 名前を取り除いた形式の列を、名前が無い場合と同じ順序・同じ短絡で評価する。
+  名前は評価に関与しない。
+- 失敗の同一性は形式位置のまま変えない（`(:post-form I)`、`(:state-postcondition I)`）。
+  縮小中の候補の判定と`failure-identities-match-p`は名前の有無で変わらない。ただし名前の
+  追加・変更は宣言digestを変えるので、変更前に保存した反例artifactの
+  `recheck-counterexample`は`:definition-mismatch`を返す。
+- 結果の記録（`result-data`、state evidence）には名前を加えない。名前は宣言の側にあり、
+  形式位置から引く。`describe-function`は、結果の宣言digestが現在の定義と一致する
+  ときだけ、その照合に使った定義オブジェクトから名前を引く。fixture付きの実行では
+  recipeと`:setup`が組み立てた実引数を分けて示し、setup・cleanupの失敗理由を
+  対象呼び出しの結果と並べて示す。生成実行で縮小を止めた`:run-error`は、元の失敗と
+  別の項目として示す。
+
+### introspectionとdigest
+
+- `function-spec-data`は、名前付きの形式があるときだけ`:condition-names`を持つ。
+  値は節（`:pre`、`:post`、`:state-post`）から、形式と同じ順序・同じ長さの列への
+  plistである。各要素は名前無しなら`NIL`、名前付きなら
+  `(:name KEYWORD [:documentation STRING])`である。ケースの記録も同じキーを持つ。
+- `:preconditions`、`:postconditions`、`:state-post`は名前を取り除いた形式のままである。
+- 名前と説明は宣言digestに含める。説明だけの変更でも証拠は失効する。
+- 手組みの契約で形式を置き換え、名前を渡さない場合、その節の名前は消える。
+  どの形式にも名前の無い節の表は保持しない。名前を一つも持たない契約の投影と
+  digestは、表を渡しても変わらない。
+  別の形式に古い名前が付いたままにはならない。
+
 
 # 18. 自動generative function test
 

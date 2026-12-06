@@ -26,7 +26,8 @@
                 #:function-case-postcondition-function #:function-case-post-value-variables
                 #:function-case-state-postconditions
                 #:function-case-state-postcondition-function #:function-case-source-form
-                #:register-function-spec #:state-observing-contract-p)
+                #:register-function-spec #:state-observing-contract-p
+                #:function-spec-condition-names #:function-case-condition-names)
   (:import-from #:cl-spec/src/time-limits
                 #:mark-run-phase #:call-with-run-time-limits #:run-clock-start
                 #:call-catching-run-timeout #:with-run-phase)
@@ -1250,7 +1251,11 @@ closure reaches the digest."
     ;; changes the digest.  A case without one adds no key, so existing case
     ;; digests are unchanged.
     (when (function-case-state-postconditions case)
-      (list :state-post (function-case-state-postconditions case))))
+      (list :state-post (function-case-state-postconditions case)))
+    ;; Condition names and their documentation are declaration text, digested
+    ;; like a docstring.  A case that names nothing adds no key.
+    (when (function-case-condition-names case)
+      (list :condition-names (function-case-condition-names case))))
    (list (function-case-outcome-spec case))
    nil
    (and (function-case-when-function case)
@@ -1293,6 +1298,10 @@ closure reaches the digest."
       (list :capture (function-spec-capture-bindings contract)))
     (when (function-spec-state-postconditions contract)
       (list :state-post (function-spec-state-postconditions contract)))
+    ;; Condition names and their documentation are declaration text, digested
+    ;; like a docstring.  A contract that names nothing adds no key.
+    (when (function-spec-condition-names contract)
+      (list :condition-names (function-spec-condition-names contract)))
     (list :entity-kind :function-spec :name (function-spec-name contract)
           :variables (loop for entry in (function-spec-argument-specs contract)
                            collect (if (consp entry)
