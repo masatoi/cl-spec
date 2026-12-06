@@ -177,6 +177,72 @@ the return value."
       (walk tree))
     found))
 
+(defun named-condition-p (element)
+  "True when ELEMENT of a condition clause is written as a named condition.
+
+A list headed by a keyword is read as a named condition.  As an ordinary form
+it would call the keyword as a function; PARSE-CONDITION-FORMS refuses the
+element when the keyword has a function definition, so such a call is never
+reread as a label."
+  (and (consp element) (keywordp (first element))))
+
+(defun parse-condition-forms (clause elements)
+  "Split the ELEMENTS of a :PRE, :POST, :POST-VALUES or :STATE-POST CLAUSE.
+
+An element is either an ordinary form or a named condition, (NAME FORM) or
+(NAME DOCUMENTATION FORM), where NAME is a keyword unique within the clause and
+DOCUMENTATION a string.  Return two values: the forms in order with the names
+taken off, so they compile and run exactly as if written bare, and a list
+aligned with them holding (:NAME NAME [:DOCUMENTATION STRING]) for each named
+form and NIL for each other one, or NIL when no form is named."
+  (let ((forms '()) (table '()) (seen '()))
+    (dolist (element elements)
+      (if (named-condition-p element)
+          (let ((name (first element)) (rest (rest element)))
+            (when (fboundp name)
+              ;; A keyword can be given a function definition, and then this
+              ;; element was a call to it before named conditions existed.
+              ;; Refuse rather than silently reread a call as a label.
+              (function-spec-error
+               clause
+               (format nil "~S names a function, so ~S is ambiguous: write the call inside ~
+                            another form, or choose another condition name"
+                       name element)))
+            (unless (and (proper-list-p element)
+                         (or (= 1 (length rest))
+                             (and (= 2 (length rest)) (stringp (first rest)))))
+              (function-spec-error
+               clause
+               (format nil "the named condition ~S must be (~S FORM) or ~
+                            (~S \"documentation\" FORM)"
+                       name name name)))
+            (when (stringp (car (last rest)))
+              (function-spec-error
+               clause
+               (format nil "the named condition ~S has documentation but no condition form"
+                       name)))
+            (when (member name seen)
+              (function-spec-error
+               clause (format nil "the condition name ~S appears twice in one clause" name)))
+            (push name seen)
+            (push (car (last rest)) forms)
+            (push (if (= 2 (length rest))
+                      (list :name name :documentation (first rest))
+                      (list :name name))
+                  table))
+          (progn (push element forms) (push nil table))))
+    (values (nreverse forms) (when seen (nreverse table)))))
+
+(defmacro named-clause-forms (clause elements key names)
+  "Return the bare forms of ELEMENTS, recording their name table under KEY in NAMES.
+
+NAMES is a place holding a plist; nothing is recorded when no form is named."
+  (let ((forms (gensym "FORMS")) (table (gensym "TABLE")))
+    `(multiple-value-bind (,forms ,table) (parse-condition-forms ,clause ,elements)
+       (when ,table
+         (setf ,names (append ,names (list ,key ,table))))
+       ,forms)))
+
 (defun parse-function-case (case-form args)
   "Parse one case: a keyword name, one optional docstring, one :WHEN and one outcome.
 
@@ -195,6 +261,7 @@ exactly as the contract-level clause does."
         (post nil)
         (post-values :primary)
         (state-post nil)
+        (condition-names '())
         (seen '()))
     (when (stringp (first body))
       (setf documentation (pop body)))
@@ -236,13 +303,15 @@ exactly as the contract-level clause does."
           (:state-post
            (unless (rest clause)
              (function-spec-error clause ":state-post requires at least one form"))
-           (setf state-post (rest clause)))
-          (:post (setf post (rest clause)))
+           (setf state-post (named-clause-forms clause (rest clause) :state-post
+                                                condition-names)))
+          (:post (setf post (named-clause-forms clause (rest clause) :post condition-names)))
           (:post-values
            (unless (and (>= (length clause) 3) (proper-list-p (second clause)))
              (function-spec-error
               clause ":post-values requires a names list and predicate forms"))
-           (setf post-values (second clause) post (cddr clause))))))
+           (setf post-values (second clause)
+                 post (named-clause-forms clause (cddr clause) :post condition-names))))))
     (unless when-clause
       (function-spec-error case-form "every case requires exactly one (:when FORM) condition"))
     (unless (or returns signals)
@@ -270,6 +339,7 @@ exactly as the contract-level clause does."
           :when (second when-clause)
           :returns returns :signals signals :post post :post-values post-values
           :state-post state-post
+          :condition-names condition-names
           :source-form case-form)))
 
 (defun parse-function-cases (case-clauses args)
@@ -427,7 +497,8 @@ cannot be confused."
         (case-clauses nil)
         (argument-generator nil)
         (fixture nil)
-        (modifies nil))
+        (modifies nil)
+        (condition-names '()))
     ;; A leading string is documentation, even when no clauses follow.
     (when (stringp (first clauses))
       (setf documentation (pop clauses)))
@@ -454,7 +525,7 @@ cannot be confused."
                         (not (keywordp (second clause))))
              (function-spec-error clause ":args-generator takes one generator name"))
            (setf argument-generator (second clause)))
-          (:pre (setf pre (rest clause)))
+          (:pre (setf pre (named-clause-forms clause (rest clause) :pre condition-names)))
           (:capture (setf capture (parse-capture-bindings clause)))
           (:modifies
            (unless (valid-frame-clauses-p (rest clause))
@@ -463,16 +534,18 @@ cannot be confused."
           (:state-post
            (unless (rest clause)
              (function-spec-error clause ":state-post requires at least one form"))
-           (setf state-post (rest clause)))
+           (setf state-post (named-clause-forms clause (rest clause) :state-post
+                                                condition-names)))
           (:cases
            (unless (rest clause)
              (function-spec-error clause ":cases requires at least one case"))
            (setf case-clauses (rest clause)))
-          (:post (setf post (rest clause)))
+          (:post (setf post (named-clause-forms clause (rest clause) :post condition-names)))
           (:post-values
            (unless (and (>= (length clause) 3) (proper-list-p (second clause)))
              (function-spec-error clause ":post-values requires a names list and predicate forms"))
-           (setf post-values (second clause) post (cddr clause)))
+           (setf post-values (second clause)
+                 post (named-clause-forms clause (cddr clause) :post condition-names)))
           (:signals
            (unless (and (= 2 (length clause)) (second clause))
              (function-spec-error clause ":signals takes exactly one non-NIL spec form"))
@@ -520,7 +593,7 @@ cannot be confused."
     (let ((cases (parse-function-cases case-clauses args)))
       (check-capture-collisions capture args post-values cases)
       (values documentation args pre returns post argument-generator signals post-values
-              capture state-post cases fixture modifies))))
+              capture state-post cases fixture modifies condition-names))))
 
 (defun parse-required-spec-arguments (args)
   "Return ARGS unchanged after refusing the :ARGS syntax §17 defers.
@@ -803,6 +876,7 @@ and the state-post may all read."
         :state-postconditions ',state-post
         :state-postcondition-function ,(expand-state-post-function
                                         state-post variables captures)
+        :condition-names ',(getf case :condition-names)
         :source-form ',(getf case :source-form)))))
 
 (defun expand-frame-key-group (group)
@@ -824,7 +898,7 @@ Like DEFPROPERTY's expander this runs at macroexpansion time, because the :PRE,
 functions: §60 forbids runtime EVAL, so a contract kept only as a list could be
 read but never checked."
   (multiple-value-bind (documentation args pre returns post argument-generator signals
-                        post-values capture state-post cases fixture modifies)
+                        post-values capture state-post cases fixture modifies condition-names)
       (parse-function-spec-clauses name clauses)
     (parse-function-spec-arguments args)
     (let* ((variables (call-declaration-variables args))
@@ -876,6 +950,7 @@ read but never checked."
                        :state-postconditions ',state-post
                        :state-postcondition-function
                        ,(expand-state-post-function state-post variables capture-names)
+                       :condition-names ',condition-names
                        :cases (list
                                ,@(mapcar (lambda (case)
                                            (expand-function-case case variables capture-names

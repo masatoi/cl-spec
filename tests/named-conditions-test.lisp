@@ -1,0 +1,310 @@
+;;;; tests/named-conditions-test.lisp
+;;;;
+;;;; Named conditions in :PRE, :POST, :POST-VALUES and :STATE-POST.  A name only
+;;;; labels a form: the tests compare a named contract with the same contract
+;;;; written bare and require the same verdict, failure identity and
+;;;; counterexample, then check where the names surface (FUNCTION-SPEC-DATA, the
+;;;; digest, DESCRIBE-FUNCTION) and the refusals of malformed names.
+
+(defpackage #:cl-spec/tests/named-conditions-test
+  (:use #:cl)
+  (:import-from #:rove #:deftest #:testing #:ok)
+  (:import-from #:cl-spec/main
+                #:*registry* #:make-hash-table-registry #:defspec-function
+                #:check-function #:result-data #:function-spec-data #:definition-digest
+                #:describe-function #:invalid-function-spec-form)
+  (:import-from #:cl-spec/src/function-spec
+                #:resolve-function-spec)
+  (:import-from #:cl-spec/src/function-spec-definition
+                #:function-spec-condition-names)
+  (:import-from #:cl-spec/src/backends/check-it))
+
+(in-package #:cl-spec/tests/named-conditions-test)
+
+;;; Targets
+
+(defun nc-debit (balance amount)
+  "Return BALANCE less AMOUNT."
+  (- balance amount))
+
+(defun nc-wrong-debit (balance amount)
+  "Take half the difference: never negative, never more, rarely exact."
+  (floor (- balance amount) 2))
+
+(defun nc-bump (cell)
+  "Increment the integer in CELL by one."
+  (incf (car cell)))
+
+(defun nc-wrong-bump (cell)
+  "Increment the integer in CELL by two."
+  (incf (car cell) 2))
+
+(defun nc-size (amount)
+  "Return :LARGE for every AMOUNT, wrongly."
+  (declare (ignore amount))
+  :large)
+
+;;; Contracts, each written once with names and once bare.
+
+(defmacro debit-contract (target named)
+  "Expand into TARGET's debit contract, with named conditions when NAMED."
+  (if named
+      `(defspec-function ,target
+         (:args (balance (range integer 0 1000)) (amount (range integer 1 1000)))
+         (:pre (:admitted "The amount fits the balance." (<= amount balance)))
+         (:returns integer)
+         (:post (:non-negative (>= result 0))
+                (<= result balance)
+                (:exact-deduction "Exactly the amount is taken."
+                                  (= result (- balance amount)))))
+      `(defspec-function ,target
+         (:args (balance (range integer 0 1000)) (amount (range integer 1 1000)))
+         (:pre (<= amount balance))
+         (:returns integer)
+         (:post (>= result 0)
+                (<= result balance)
+                (= result (- balance amount))))))
+
+(defmacro bump-contract (target named)
+  "Expand into TARGET's state-observing contract, with a named state-post when NAMED."
+  (if named
+      `(defspec-function ,target
+         (:args (cell (list-of (range integer 0 10) :min-length 1 :max-length 1)))
+         (:capture (before (car cell)))
+         (:returns integer)
+         (:state-post (:grew (> (car cell) before))
+                      (:by-one "The cell grows by exactly one." (= (car cell) (1+ before)))))
+      `(defspec-function ,target
+         (:args (cell (list-of (range integer 0 10) :min-length 1 :max-length 1)))
+         (:capture (before (car cell)))
+         (:returns integer)
+         (:state-post (> (car cell) before)
+                      (= (car cell) (1+ before))))))
+
+(defun define-debit (target &key named)
+  "Register a debit contract on TARGET, with named conditions when NAMED."
+  (ecase target
+    (nc-debit (if named (debit-contract nc-debit t) (debit-contract nc-debit nil)))
+    (nc-wrong-debit (if named
+                        (debit-contract nc-wrong-debit t)
+                        (debit-contract nc-wrong-debit nil)))))
+
+(defun define-bump (target &key named)
+  "Register a state-observing contract on TARGET, with a named state-post when NAMED."
+  (ecase target
+    (nc-bump (if named (bump-contract nc-bump t) (bump-contract nc-bump nil)))
+    (nc-wrong-bump (if named (bump-contract nc-wrong-bump t) (bump-contract nc-wrong-bump nil)))))
+
+(defun define-size (&key named)
+  "Register a case contract on NC-SIZE, with a named case postcondition when NAMED."
+  (if named
+      (defspec-function nc-size
+        (:args (amount (range integer 1 200)))
+        (:cases
+         (:small (:when (< amount 100)) (:returns symbol)
+          (:post (:is-small "Small amounts are :SMALL." (eq result :small))))
+         (:large (:when (>= amount 100)) (:returns symbol) (:post (eq result :large)))))
+      (defspec-function nc-size
+        (:args (amount (range integer 1 200)))
+        (:cases
+         (:small (:when (< amount 100)) (:returns symbol) (:post (eq result :small)))
+         (:large (:when (>= amount 100)) (:returns symbol) (:post (eq result :large)))))))
+
+(defun failure-identity (data)
+  "The parts of a result record that identify its failure and counterexample."
+  (list (getf data :status)
+        (loop for key in '(:failure :shrunk-failure)
+              for failure = (getf data key)
+              collect (list (getf failure :reason) (getf failure :signature)
+                            (getf failure :explanation) (getf failure :arguments)
+                            (getf failure :case)
+                            (getf (getf failure :state) :state-post)))))
+
+(defun checked (definer target &rest options)
+  "Define TARGET's contract with DEFINER and OPTIONS in a fresh registry; check it."
+  (let ((*registry* (make-hash-table-registry)))
+    (apply definer target options)
+    (result-data (check-function target :trials 20 :seed 11))))
+
+(defun refusal (form)
+  "Return the INVALID-FUNCTION-SPEC-FORM FORM's expansion signals, or NIL."
+  (handler-case (progn (macroexpand-1 form) nil)
+    (invalid-function-spec-form (condition) condition)))
+
+(defun describe-text (name &rest arguments)
+  "Return what DESCRIBE-FUNCTION prints for NAME."
+  (with-output-to-string (stream)
+    (apply #'describe-function name :stream stream arguments)))
+
+;;; Semantics are those of the bare forms.
+
+(deftest named-and-bare-contracts-judge-alike
+  (testing "a passing contract passes either way"
+    (ok (eq :passed (getf (checked #'define-debit 'nc-debit :named t) :status)))
+    (ok (equal (failure-identity (checked #'define-debit 'nc-debit :named t))
+               (failure-identity (checked #'define-debit 'nc-debit)))))
+  (testing "a postcondition failure keeps its index identity and counterexample"
+    (let ((named (checked #'define-debit 'nc-wrong-debit :named t))
+          (bare (checked #'define-debit 'nc-wrong-debit)))
+      (ok (eq :failed (getf named :status)))
+      (ok (equal (failure-identity named) (failure-identity bare)))))
+  (testing "a state-post failure keeps its index identity"
+    (let ((named (checked #'define-bump 'nc-wrong-bump :named t))
+          (bare (checked #'define-bump 'nc-wrong-bump)))
+      (ok (eq :failed (getf named :status)))
+      (ok (equal (failure-identity named) (failure-identity bare)))))
+  (testing "a case postcondition failure keeps its case and index"
+    (let ((named (let ((*registry* (make-hash-table-registry)))
+                   (define-size :named t)
+                   (result-data (check-function 'nc-size :trials 20 :seed 11))))
+          (bare (let ((*registry* (make-hash-table-registry)))
+                  (define-size)
+                  (result-data (check-function 'nc-size :trials 20 :seed 11)))))
+      (ok (eq :failed (getf named :status)))
+      (ok (equal (failure-identity named) (failure-identity bare))))))
+
+;;; Where names surface
+
+(deftest names-are-projected-aligned-with-the-bare-forms
+  (let ((*registry* (make-hash-table-registry)))
+    (define-debit 'nc-debit :named t)
+    (define-size :named t)
+    (let ((data (function-spec-data 'nc-debit)))
+      (ok (equal '((<= amount balance)) (getf data :preconditions)))
+      (ok (equal '((>= result 0) (<= result balance) (= result (- balance amount)))
+                 (getf data :postconditions)))
+      (ok (equal '(:pre ((:name :admitted :documentation "The amount fits the balance."))
+                   :post ((:name :non-negative) nil
+                          (:name :exact-deduction
+                           :documentation "Exactly the amount is taken.")))
+                 (getf data :condition-names))))
+    (let ((small (first (getf (function-spec-data 'nc-size) :cases)))
+          (large (second (getf (function-spec-data 'nc-size) :cases))))
+      (ok (equal '(:post ((:name :is-small :documentation "Small amounts are :SMALL.")))
+                 (getf small :condition-names)))
+      (ok (eq :absent (getf large :condition-names :absent))))))
+
+(deftest a-contract-without-names-projects-as-before
+  (let ((*registry* (make-hash-table-registry)))
+    (define-debit 'nc-debit)
+    (ok (eq :absent (getf (function-spec-data 'nc-debit) :condition-names :absent)))))
+
+(deftest names-and-their-documentation-are-in-the-digest
+  (flet ((digest (define)
+           (let ((*registry* (make-hash-table-registry)))
+             (funcall define)
+             (definition-digest 'nc-debit :entity-kind :function-spec))))
+    (let ((bare (digest (lambda ()
+                          (defspec-function nc-debit
+                            (:args (balance integer) (amount integer))
+                            (:post (= result (- balance amount)))))))
+          (named (digest (lambda ()
+                           (defspec-function nc-debit
+                             (:args (balance integer) (amount integer))
+                             (:post (:exact (= result (- balance amount))))))))
+          (documented (digest (lambda ()
+                                (defspec-function nc-debit
+                                  (:args (balance integer) (amount integer))
+                                  (:post (:exact "Exact." (= result (- balance amount)))))))))
+      (ok (not (equal bare named)))
+      (ok (not (equal named documented))))))
+
+(deftest new-forms-without-new-names-drop-the-stale-names
+  (let ((*registry* (make-hash-table-registry)))
+    (define-debit 'nc-debit :named t)
+    (let ((contract (resolve-function-spec 'nc-debit *registry*)))
+      (reinitialize-instance contract
+                             :postconditions '((integerp result))
+                             :postcondition-function
+                             (lambda (result balance amount)
+                               (declare (ignore balance amount))
+                               (integerp result)))
+      (ok (eq :absent (getf (function-spec-condition-names contract) :post :absent)))
+      (ok (getf (function-spec-condition-names contract) :pre)))))
+
+(deftest a-malformed-name-table-is-refused-and-rolled-back
+  (let ((*registry* (make-hash-table-registry)))
+    (define-debit 'nc-debit :named t)
+    (let* ((contract (resolve-function-spec 'nc-debit *registry*))
+           (before (function-spec-condition-names contract)))
+      (dolist (names '((:post ((:name "not-a-keyword") nil nil))
+                       (:post ((:name :a) nil))
+                       (:post ((:name :a) (:name :a) nil))
+                       (:returns ((:name :a)))))
+        (ok (handler-case (progn (reinitialize-instance contract :condition-names names) nil)
+              (invalid-function-spec-form () t)))
+        (ok (equal before (function-spec-condition-names contract)))))))
+
+;;; Refusals at definition time
+
+(deftest malformed-named-conditions-are-refused
+  (dolist (clause '((:post (:a (>= result 0)) (:a (<= result 9)))
+                    (:post (:lonely))
+                    (:post (:doc-only "Only documentation."))
+                    (:post (:two-forms (>= result 0) (<= result 9)))
+                    (:post (:not-a-doc 1 (>= result 0)))
+                    (:post (:dotted . (>= result 0)))))
+    (ok (refusal `(defspec-function nc-debit
+                    (:args (balance integer) (amount integer))
+                    ,clause))))
+  (testing "the same rules apply inside a case"
+    (ok (refusal '(defspec-function nc-size
+                   (:args (amount integer))
+                   (:cases (:only (:when t) (:returns symbol)
+                            (:post (:a (symbolp result)) (:a (eq result :x))))))))))
+
+(deftest a-keyword-with-a-function-definition-is-not-read-as-a-name
+  (unwind-protect
+       (progn
+         (setf (fdefinition :nc-probe) (lambda (value) (integerp value)))
+         (let ((condition (refusal '(defspec-function nc-debit
+                                     (:args (balance integer) (amount integer))
+                                     (:post (:nc-probe result))))))
+           (ok condition)
+           (ok (search "names a function"
+                       (cl-spec/main:invalid-function-spec-form-reason condition)))))
+    (fmakunbound :nc-probe)))
+
+;;; The human-readable view
+
+(deftest describe-function-shows-names-and-the-failed-condition
+  (let ((*registry* (make-hash-table-registry)))
+    (define-debit 'nc-wrong-debit :named t)
+    (let ((text (describe-text 'nc-wrong-debit)))
+      (ok (search ":exact-deduction" text))
+      (ok (search "Exactly the amount is taken." text))
+      (ok (search ":admitted" text)))
+    (let* ((result (check-function 'nc-wrong-debit :trials 20 :seed 11))
+           (failure (or (getf (result-data result) :shrunk-failure)
+                        (getf (result-data result) :failure)))
+           (index (second (getf failure :explanation)))
+           (expected (getf (nth index (getf (getf (function-spec-data 'nc-wrong-debit)
+                                                   :condition-names)
+                                             :post))
+                           :name))
+           (text (describe-text 'nc-wrong-debit :detail :evidence :results (list result))))
+      (ok (search (format nil ":post form ~D ~(~S~)" index expected) text))
+      (testing "under another declaration the index is shown without a guessed name"
+        (define-debit 'nc-wrong-debit)
+        (let ((changed (describe-text 'nc-wrong-debit :detail :evidence
+                                      :results (list result))))
+          (ok (search (format nil ":post form ~D" index) changed))
+          (ok (search "name not shown" changed))
+          (ok (not (search (format nil "~(~S~)" expected) changed))))))))
+
+(deftest describe-function-names-a-failed-state-post
+  (let* ((*registry* (make-hash-table-registry))
+         (result (progn (define-bump 'nc-wrong-bump :named t)
+                        (check-function 'nc-wrong-bump :trials 20 :seed 11)))
+         (text (describe-text 'nc-wrong-bump :detail :evidence :results (list result))))
+    (ok (search ":state-post form 1 :by-one" text))
+    (ok (search "The cell grows by exactly one." text))))
+
+(deftest describe-function-names-a-failed-case-condition
+  (let* ((*registry* (make-hash-table-registry))
+         (result (progn (define-size :named t)
+                        (check-function 'nc-size :trials 20 :seed 11)))
+         (text (describe-text 'nc-size :detail :evidence :results (list result))))
+    (ok (search "case              :small" text))
+    (ok (search ":post form 0 :is-small" text))
+    (ok (search "Small amounts are :SMALL." text))))

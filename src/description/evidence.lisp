@@ -15,7 +15,8 @@
                 #:as-form #:as-name #:as-status #:as-absent)
   (:import-from #:cl-spec/src/evidence #:evidence-summary #:assess-evidence)
   (:import-from #:cl-spec/src/property-runner
-                #:property-result #:property-result-entity-kind)
+                #:property-result #:property-result-entity-kind #:result-data)
+  (:import-from #:cl-spec/src/introspection #:function-spec-data)
   (:import-from #:cl-spec/src/function-spec #:call-check-result #:fixture-check-result)
   (:import-from #:cl-spec/src/schema
                 #:resolve-definition #:definition-digest-for-comparison #:digest-exclusions)
@@ -93,6 +94,67 @@ POLICY is the policy the caller supplied, or NIL."
           ((eq :no-applicable-requirements (getf assessment :reason))
            (as-absent "no requirement of the supplied policy applies to this result")))))
 
+(defun failed-condition (failure)
+  "Return (CLAUSE INDEX CASE) for the condition FAILURE records as not holding, or NIL.
+
+A failed :POST form is recorded by its index in the explanation (:POST-FORM
+INDEX); a :STATE-POST form that did not hold or that signalled, by the index in
+the state evidence.  Nothing else names a single condition."
+  (let ((explanation (getf failure :explanation))
+        (state (getf (getf failure :state) :state-post)))
+    (cond ((and (eq :postcondition (getf failure :reason))
+                (typep explanation '(cons (eql :post-form) (cons integer null))))
+           (list :post (second explanation) (getf failure :case)))
+          ((and state (member (getf state :status) '(:violation :error))
+                (integerp (getf state :index)))
+           (list :state-post (getf state :index) (getf state :case))))))
+
+(defun condition-entry (data clause index case)
+  "Return the name entry the contract DATA gives the INDEXth CLAUSE form, or NIL.
+With CASE, the form is that case's."
+  (let ((owner (if case
+                   (find case (getf data :cases) :key (lambda (entry) (getf entry :name)))
+                   data)))
+    (nth index (getf (getf owner :condition-names) clause))))
+
+(defun failure-section (result subject match registry)
+  "Return the section describing the failure RESULT selected, or NIL when it has none.
+
+The failed condition is shown by clause and index, as the result records it.
+Its name and documentation are read from the current contract only when MATCH
+is :DECLARATION-MATCHES: under another declaration the same index may name a
+different form, so the name is not guessed."
+  (when (typep result 'property-result)
+    (let* ((data (result-data result))
+           (failure (or (getf data :shrunk-failure) (getf data :failure))))
+      (when failure
+        (let ((condition (failed-condition failure)))
+          (outline-section
+           (if (getf data :shrunk-failure)
+               "failure (the shrunk counterexample)"
+               "failure (the first counterexample; not shrunk)")
+           (outline-field "reason" (as-form (getf failure :reason)))
+           (when (getf failure :case)
+             (outline-field "case" (as-form (getf failure :case))))
+           (when condition
+             (destructuring-bind (clause index case) condition
+               (let ((entry (when (eq match :declaration-matches)
+                              (condition-entry (function-spec-data (getf subject :name)
+                                                                   :registry registry)
+                                               clause index case))))
+                 (list
+                  (outline-field "failed condition"
+                                 (as-form clause) (format nil "form ~D" index)
+                                 (cond (entry (as-form (getf entry :name)))
+                                       ((eq match :declaration-matches)
+                                        (as-absent "(unnamed)"))
+                                       (t (as-absent
+                                           (concatenate 'string "(name not shown: the"
+                                                        " declaration is not the one checked)")))))
+                  (when (getf entry :documentation)
+                    (outline-field "condition doc" (getf entry :documentation)))))))
+           (outline-field "arguments" (as-form (getf failure :arguments)))))))))
+
 (defun result-section (result index policy registry)
   "Return the section describing RESULT, the INDEXth supplied for its subject.
 
@@ -102,13 +164,12 @@ ASSESS-EVIDENCE and are shown as separate fields, so a run can be seen to meet a
 policy while a gap the policy does not ask about remains."
   (let* ((summary (evidence-summary result))
          (assessment (when policy (assess-evidence result policy)))
-         (subject (getf summary :subject)))
+         (subject (getf summary :subject))
+         (match (declaration-match (result-entity-kind result) subject registry)))
     (outline-section
      (format nil "result ~D" index)
      (outline-field "execution status" (as-status :execution (getf summary :execution-status)))
-     (outline-field "declaration"
-                    (as-status :declaration
-                               (declaration-match (result-entity-kind result) subject registry)))
+     (outline-field "declaration" (as-status :declaration match))
      (outline-field "scope" (as-form (getf summary :scope)))
      (mapcar #'dimension-field (getf summary :dimensions))
      (findings-field "observed gaps" (getf summary :gaps))
@@ -123,7 +184,9 @@ policy while a gap the policy does not ask about remains."
          (outline-field "policy assessment" (as-status :assessment :not-assessed)
                         (assessment-reason summary nil)))
      (outline-field "limitations" (as-form (getf summary :limitations)))
-     (outline-field "not in the digest" (as-form (digest-exclusions))))))
+     (outline-field "not in the digest" (as-form (digest-exclusions)))
+     (when (eq :function-spec (result-entity-kind result))
+       (failure-section result subject match registry)))))
 
 (defun results-section (subjects results policy registry)
   "Return the Results section for SUBJECTS, a list of (ENTITY-KIND NAME).

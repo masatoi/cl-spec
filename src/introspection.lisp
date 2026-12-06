@@ -76,7 +76,8 @@
                 #:function-case-when-forms #:function-case-outcome-kind
                 #:function-case-outcome-spec #:function-case-postconditions
                 #:function-case-post-value-variables
-                #:function-case-state-postconditions)
+                #:function-case-state-postconditions
+                #:function-spec-condition-names #:function-case-condition-names)
   (:import-from #:cl-spec/src/property
                 #:property-name
                 #:property-arguments
@@ -269,13 +270,15 @@ change the registered property."
    [:capture ((:name <symbol> :form <form>) ...)]
    [:state-post (<form> ...)]
    [:modifies ((<observer> <key-form> ...) ...)]
+   [:condition-names (<clause> (<entry-or-nil> ...) ...)]
    [:case-selection :exclusive
     :cases ((:name <keyword> :documentation <string-or-nil> :when <form>
              :outcome :returns-or-:signals
              :returns <spec-data plist or NIL> :signals <spec-data plist or NIL>
              :postconditions (<form> ...)
              [:state-post (<form> ...)]
-             [:post-value-variables (<symbol> ...)]) ...)])
+             [:post-value-variables (<symbol> ...)]
+             [:condition-names (<clause> (<entry-or-nil> ...) ...)]) ...)])
 
 A case-carrying contract adds :CASE-SELECTION and its ordered :CASES.  A case-less
 contract omits both keys, so its projection is exactly what it was.  Case guards
@@ -303,6 +306,13 @@ The root additionally carries :SCHEMA-VERSION, :RECORD-KIND, :ENTITY-KIND,
 Argument, return, signals and argument-schema nodes are plain IR projections.
 Fixed return declarations use :KIND :VALUES with ordered children. Explicit
 :POST-VALUES adds :POST-VALUE-VARIABLES; ordinary :POST omits that key.
+
+:CONDITION-NAMES appears only when a :PRE, :POST or :STATE-POST form was written
+as a named condition.  It maps each such clause (:PRE, :POST or :STATE-POST) to
+a list aligned with that clause's forms, in which an entry is NIL for an
+unnamed form or (:NAME KEYWORD [:DOCUMENTATION STRING]).  The forms under
+:PRECONDITIONS, :POSTCONDITIONS and :STATE-POST stay the bare forms that run,
+so a contract without names projects exactly as before.
 
 The plist is a fresh copy: changing it or its forms does not change the
 registered contract, whose compiled functions could not follow the change."
@@ -349,13 +359,18 @@ registered contract, whose compiled functions could not follow the change."
                                           (function-case-post-value-variables case)))
                                   (when (function-case-state-postconditions case)
                                     (list :state-post
-                                          (function-case-state-postconditions case)))))))
+                                          (function-case-state-postconditions case)))
+                                  (when (function-case-condition-names case)
+                                    (list :condition-names
+                                          (function-case-condition-names case)))))))
             (when (function-spec-capture-bindings contract)
               (list :capture
                     (loop for (name form) in (function-spec-capture-bindings contract)
                           collect (list :name name :form form))))
             (when (function-spec-state-postconditions contract)
               (list :state-post (function-spec-state-postconditions contract)))
+            (when (function-spec-condition-names contract)
+              (list :condition-names (function-spec-condition-names contract)))
             (list :name (function-spec-name contract)
                   ;; KIND is retained for compatibility; ENTITY-KIND routes records.
                   :kind :function-spec
