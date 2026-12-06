@@ -386,10 +386,40 @@ tests that rely on the bundle, as described in [the evaluation guide](../../eval
 | Result projection | `result-data` | `result-projection-retains-state-evidence` | `self-specs-test`, `self-api-contracts-test` | `result-state-evidence-drop` |
 | One-shot concrete invocation | `check-call` | `one-shot-check-reuses-the-single-trial-classifier`, `one-shot-check-observes-a-named-case-and-state-once` | `check-call-test`, `self-specs-test`, `self-api-contracts-test` | — |
 | Fixed case examples | `check-function-with-examples` | `validate-cases-classify-admitted-and-refused` | `function-examples-test`, `self-api-contracts-test` | — |
+| Generated suite rows and fixed examples | `check-contracts`, `judge-contract-result` | `suite-preserves-kind-seed-and-result`, `suite-examples-do-not-supply-generated-evidence` | `self-specs-test`, `self-api-contracts-test` | — |
+| Deadline checkpoints and timed cleanup | `check-deadline`, `with-deadline-checkpoint`, `result-data` | `checkpoint-preserves-values-and-nonlocal-exits`, `checkpoint-delivers-expired-clock-and-observes-cleanup` | `self-specs-test`, `self-api-contracts-test`, `time-limits-test` | — |
+| Ordered custom shrinking | `check-function`, `property-result-shrink-report` | `custom-shrink-search-honors-identity-and-budget` | `self-specs-test`, `self-api-contracts-test`, `custom-shrinker-test` | — |
+| State frame violations | `register-hash-table-state-observer`, `check-call`, `call-check-data` | `state-frames-report-only-forbidden-changes` | `self-specs-test`, `self-api-contracts-test`, `state-frame-test` | — |
+| Coverage of ordinary generated trials | `coverage-data`, `result-data`, `evidence-summary` | `generated-coverage-counts-only-ordinary-trials` | `self-specs-test`, `self-api-contracts-test`, `coverage-run-test` | — |
+| Law requirement resolution and saved evidence | `requirements-data`, `check-requirements`, `assess-requirements` | `requirement-check-distinguishes-missing-specification-and-violation`, `requirement-evidence-follows-policy-and-law-revision` | `self-specs-test`, `self-api-contracts-test` | — |
+
+The suite properties register a contract and property under the same name and
+check their generated rows in seed order. A separate case test reaches an
+otherwise unobserved branch through a fixed example and still requires the
+generated row to report insufficient evidence.
+
+The requirement properties use one scoped obligation. They distinguish a
+missing property from a failing property, then compare saved evidence against
+a stricter policy and a new law revision. A call count verifies that assessing
+saved evidence leaves the target uncalled.
+
+The deadline properties exercise return values and outward transfers. On
+threaded SBCL, the fixture makes the current clock due immediately before a
+checkpoint. It checks the reported run, trial or cleanup limit against the
+observed setup, target and cleanup sequence. The shrink property compares a
+scripted search with hand-written expectations for candidate counts, target
+calls and retained inputs under four budgets.
+
+The frame property compares an allowed write with forbidden insertions,
+replacements and removals. Its expected records distinguish an absent entry
+from one holding `nil`, even after the live table changes again. The coverage
+property checks a failing ordinary input with an optional key present and a
+retained shrink with that key absent. Every measured stage reports one hit
+for the present bucket and zero for the absent bucket, in all three projections.
 
 What is not covered by the bundle today: every keyword-option combination, custom
 backend implementations, registry concurrency and recovery from an error inside
-registry methods, a malformed `defspec` form itself, the whole shrink-candidate
-search, and the `describe-*` printers. A custom registry implementation's
+registry methods, a malformed `defspec` form itself, other native and custom
+shrink search paths, and the `describe-*` printers. A custom registry implementation's
 sequential behaviour is covered by `check-registry-implementation`
 ([section 7](#7-check-your-own-registry-implementation)).

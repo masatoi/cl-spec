@@ -734,6 +734,135 @@ REPLACEMENT is a function of the original definition and the call's arguments."
            (property-result-status (cl-spec:run-property law :seed 20261108)))
       (setf (fdefinition name) original))))
 
+(deftest the-suite-law-distinguishes-a-passed-example-from-generated-evidence
+  (let ((*registry* (make-hash-table-registry))
+        (law 'cl-spec/specs::suite-examples-do-not-supply-generated-evidence))
+    (register-specifications)
+    (let ((discovered (member law (properties-for 'cl-spec:check-contracts))))
+      (ok discovered)
+      (when discovered
+        (ok (eq :passed (property-result-status (cl-spec:run-property law :seed 42))))
+        (ok (eq :failed
+                (law-status-while
+                 'cl-spec:check-contracts
+                 (lambda (original &rest arguments)
+                   (let ((report (apply original arguments)))
+                     (when (eq :passed (getf (first (getf report :examples)) :verdict))
+                       (setf (getf report :status) :passed))
+                     report))
+                 law)))))))
+
+(deftest the-requirement-law-detects-obsolete-evidence-being-accepted
+  (let ((*registry* (make-hash-table-registry))
+        (law 'cl-spec/specs::requirement-evidence-follows-policy-and-law-revision))
+    (register-specifications)
+    (let ((discovered (member law (properties-for 'cl-spec:assess-requirements))))
+      (ok discovered)
+      (when discovered
+        (ok (eq :passed (property-result-status (cl-spec:run-property law :seed 42))))
+        (ok (eq :failed
+                (law-status-while
+                 'cl-spec:assess-requirements
+                 (lambda (original &rest arguments)
+                   (let* ((report (apply original arguments))
+                          (row (first (getf report :obligations))))
+                     (when (eq :stale-evidence (getf row :status))
+                       (setf (getf row :status) :satisfied
+                             (getf report :verdict) :satisfied))
+                     report))
+                 law)))))))
+
+(deftest the-shrink-law-detects-a-miscounted-candidate
+  (let ((*registry* (make-hash-table-registry))
+        (law 'cl-spec/specs::custom-shrink-search-honors-identity-and-budget))
+    (register-specifications)
+    (let ((discovered (member law (properties-for 'cl-spec:property-result-shrink-report))))
+      (ok discovered)
+      (when discovered
+        (ok (eq :passed (property-result-status (cl-spec:run-property law :seed 42))))
+        (ok (eq :failed
+                (law-status-while
+                 'cl-spec:property-result-shrink-report
+                 (lambda (original &rest arguments)
+                   (let ((report (copy-list (apply original arguments))))
+                     (when (plusp (getf report :candidates 0))
+                       (decf (getf report :candidates)))
+                     report))
+                 law)))))))
+
+#+(and sbcl sb-thread)
+(deftest the-deadline-law-detects-a-missed-checkpoint
+  (let ((*registry* (make-hash-table-registry))
+        (law 'cl-spec/specs::checkpoint-delivers-expired-clock-and-observes-cleanup))
+    (register-specifications)
+    (let ((discovered (member law (properties-for 'cl-spec:check-deadline))))
+      (ok discovered)
+      (when discovered
+        (ok (eq :passed (property-result-status (cl-spec:run-property law :seed 42))))
+        (ok (eq :failed
+                (law-status-while 'cl-spec:check-deadline
+                                  (lambda (original) (declare (ignore original)) nil)
+                                  law)))))))
+
+(deftest the-frame-law-detects-a-bypassed-frame-check
+  (let ((*registry* (make-hash-table-registry))
+        (law 'cl-spec/specs::state-frames-report-only-forbidden-changes))
+    (register-specifications)
+    (let ((discovered (member law (properties-for 'cl-spec:check-call))))
+      (ok discovered)
+      (when discovered
+        (ok (eq :passed (property-result-status (cl-spec:run-property law :seed 42))))
+        (ok (eq :failed
+                (law-status-while 'cl-spec/src/state-frame:check-state-frame
+                                  (lambda (original captured)
+                                    (declare (ignore original captured))
+                                    nil)
+                                  law)))
+        (ok (eq :failed
+                (law-status-while
+                 'cl-spec:call-check-data
+                 (lambda (original result)
+                   (let* ((data (funcall original result))
+                          (frame (getf (getf (getf data :observation) :state) :frame))
+                          (before (getf frame :before)))
+                     (when (and (getf before :present) (null (getf before :value)))
+                       (setf (getf frame :before) '(:present nil)))
+                     data))
+                 law)))))))
+
+(deftest the-coverage-law-detects-a-shrink-being-counted-as-a-trial
+  (let ((*registry* (make-hash-table-registry))
+        (law 'cl-spec/specs::generated-coverage-counts-only-ordinary-trials))
+    (register-specifications)
+    (let ((discovered (member law (properties-for 'cl-spec:coverage-data))))
+      (ok discovered)
+      (when discovered
+        (ok (eq :passed (property-result-status (cl-spec:run-property law :seed 42))))
+        (ok (eq :failed
+                (law-status-while
+                 'cl-spec:coverage-data
+                 (lambda (original result)
+                   (let ((report (funcall original result)))
+                     (when (and (eq :single-run (getf report :scope))
+                                (integerp (getf report :trials)))
+                       (incf (getf report :trials)))
+                     report))
+                 law)))
+        (ok (eq :failed
+                (law-status-while
+                 'cl-spec:coverage-data
+                 (lambda (original result)
+                   (let* ((report (funcall original result))
+                          (dimension (find :field-presence (getf report :dimensions)
+                                           :key (lambda (row) (getf row :kind))))
+                          (stage (find :checked (getf dimension :stages)
+                                       :key (lambda (row) (getf row :stage))))
+                          (absent (assoc :absent (getf stage :buckets))))
+                     (when (and (eq :single-run (getf report :scope)) absent)
+                       (incf (second absent)))
+                     report))
+                 law)))))))
+
 (defun unsigned-ratios (value)
   "Return VALUE with every ratio in it replaced by its absolute value."
   (typecase value

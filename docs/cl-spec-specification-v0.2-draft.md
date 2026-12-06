@@ -4753,9 +4753,16 @@ registryを消去・交換した場合は`cl-spec/specs:register-specifications`
 | `validate-definition` | 妥当なprogrammatic定義はオブジェクトの同一性を保つ |
 | `check-fixture` / `fixture-check-data` | fixtureを欠く宣言は対象関数の定義の有無にかかわらず拒否する。fixtureありの自己契約は定義済みの対象を検査する。直接検査の成功・違反・事前条件による拒否・エラーについて、保存したrecipe、判定、cleanup状態、呼出し証拠をprojectionと照合する |
 | `check-state-machine` | 状態機械オブジェクトと、その機械のSpecが許すコマンド列について、入力の記録と判定・失敗種別の整合を検査する。専用カウンタの意味論はProperty `counter-machine-reports-first-dropped-increment` が最初の取りこぼしの位置・期待値・観測値を照合する（§41） |
+| `check-contracts` / `judge-contract-result` | 同じ名前を持つ関数契約とPropertyを選び、seed順と各結果の種別・対象・試行数を照合する。生成試行がすべて成功しても、未到達caseを固定例だけが通過した場合は、生成試行の証拠不足を報告する |
+| `check-deadline` / `with-deadline-checkpoint` | 満了していない場合に戻り値の個数と外向きの脱出を保持する。threaded SBCLでは対象呼出しとfixture cleanupで満了させ、停止したphase・元の時間制限・cleanupの結果を照合する |
+| カスタム全引数縮小 | 候補の評価順と予算の消費を固定列で検査する。無効入力、重複、成功、別の失敗を含む列から同じ失敗だけを採用し、次の候補列が残予算を超えた場合は、そこまで採用した反例を保持する |
+| `register-law-set` / `requirements-data` / `list-requirement-targets` / `check-requirements` | scope付きの要件について、対象の検索、宣言元の集合、実行仕様との紐付けを検査する。仕様が未登録のときは実行結果を持たず、登録後に失敗したPropertyからは違反の証拠を保持する |
+| `register-law` / `register-requirements` / `assess-requirements` | 保存した証拠を使い、必要試行数を引き上げた場合は証拠不足、法則のrevisionを変更した場合は古い証拠と判定する。再評価前後の対象呼出し回数を照合する |
 | `format-check-summary` | 保存したfixture検査の実行結果と評価を一行の文字列で返す |
 | `evidence-summary` / `assess-evidence` | 直接fixtureの実行結果からchecked件数（0か1）を照合する。単一の`:min-checked-trials`要件について任意の正整数の閾値と不足件数を検査し、空のpolicy、ベクタで渡した要件、不正なversion・kind・countを拒否する |
 | `coverage-schema` / `coverage-data` | 入力schemaのdigestが得られる宣言では、coverage discoveryのdigestと完全性を照合する。直接fixtureでは保存した計測値または未測定理由を照合する |
+| 生成実行のcoverage | 通常試行は任意キーを含み、採用した縮小候補はそのキーを省く固定列を使う。各計測段階の通常試行数は1、キーありの件数は1、キーなしの件数は0とし、`coverage-data`・`result-data`・`evidence-summary`の報告を照合する |
+| 状態フレーム | 許可済みキーへの更新は成功する。別のキーの追加・置換・削除ではobserver名、キー、変更前後の存在と値を照合する。呼出し後にテーブルを変更しても、保存済みの違反証拠は検査時点の状態を保持する |
 | `observation-failure-p` / `failure-identities-match-p` | 失敗観測の判定とfailure identityの反射性 |
 | registry往復 | `register-*`→`find-*`の同一性、`register-*`の戻り値と`find-*`のfound-p（未登録名はNIL・NIL）、`registry-clear`がregistryを返すこと、`list-*`の含有、逆引きindexの更新、4種すべての定義に対する`clear-registry`の空化、名前順でない登録に対する`list-*`・逆引き問い合わせのソート順、4種すべての同名再登録による置換、異なるpackageの同名symbolを別entryとして保持し名前・package名の順に並べること |
 | registry protocol適合性 | `check-registry-implementation`が、`registry-conformance-names`の契約・Propertyを任意の`REGISTRY-*`実装に対して実行する。対象registryは`*registry-constructor*`から作られ、実装判定は`registry-implementation-p`が15個の総称関数の主methodの適用可能性で行う |
