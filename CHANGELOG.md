@@ -23,6 +23,10 @@
   `describe-function` shows them and the failed condition. Names and
   descriptions are part of the declaration digest.
   [Design](docs/superpowers/specs/2026-12-06-human-readable-specs-design.md)
+- Declare laws, law sets and scoped requirements with `deflaw`, `deflaw-set`
+  and `defrequirements`. The macros use the existing registration, diagnostics
+  and evidence policies.
+  [Law requirements guide](docs/guides/law-requirements.md)
 
 ## v1.1.1
 

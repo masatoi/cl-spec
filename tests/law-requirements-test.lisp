@@ -8,9 +8,11 @@
                 #:defproperty #:defspec #:defgenerator #:defspec-function
                 #:invalid-argument #:register-property #:schema-info
                 #:register-law #:register-law-set #:register-requirements
+                #:deflaw #:deflaw-set #:defrequirements #:describe-requirements
                 #:requirements-data #:list-requirement-targets
                 #:check-requirements #:assess-requirements)
   (:import-from #:cl-spec/src/property #:property)
+  (:import-from #:cl-spec/src/registry #:registry-revision)
   (:import-from #:cl-spec/examples/payment-requirements)
   (:import-from #:cl-spec/src/backends/check-it))
 
@@ -52,6 +54,105 @@
 (defun register-input ()
   (defgenerator inputs () 42)
   (defspec input integer (:generator inputs)))
+
+(deftest law-declaration-macroexpansion-leaves-the-registry-untouched
+  (let ((*registry* (make-hash-table-registry)))
+    (let ((revision (registry-revision *registry*)))
+      (dolist (declaration '(("DEFLAW" register-law effect (:revision 1))
+                             ("DEFLAW-SET" register-law-set payment (:laws effect))
+                             ("DEFREQUIREMENTS" register-requirements operation
+                              (:include payment))))
+        (multiple-value-bind (name visibility) (find-symbol (first declaration) '#:cl-spec)
+          (ok (and (eq visibility :external)
+                   (eq (second declaration)
+                       (first (macroexpand-1 (cons name (cddr declaration)))))))))
+      (ok (eql revision (registry-revision *registry*))))))
+
+(deftest declarative-law-requirements-preserve-the-report-and-saved-evidence
+  (let ((*registry* (make-hash-table-registry)))
+    (register-input)
+    (register-passing-property)
+    (register-law 'effect :revision 1 :description "The effect holds."
+                  :helpers '(effect-holds-p))
+    (register-law-set 'request-laws '((:law effect)))
+    (register-law-set 'payment '((:law-set request-laws)
+                                 (:law effect :observation :balances
+                                  :execution-model :sequential)))
+    (register-requirements 'operation '(payment)
+                           :bindings '(((:law effect) (:property verifies-effect))
+                                       ((:law effect :execution-model :sequential
+                                         :observation :balances)
+                                        (:property verifies-effect)))
+                           :policy '(:policy-version 1 :requirements
+                                     ((:kind :min-checked-trials :count 2))))
+    (let* ((before (requirements-data 'operation))
+           (checked (check-requirements 'operation :seeds '(42)))
+           (evidence (getf checked :evidence))
+           (assessed (assess-requirements 'operation :evidence evidence)))
+      (ok (eq :satisfied (getf assessed :verdict)))
+      (ok (= 2 (length evidence)))
+      (deflaw effect "The effect holds." (:revision 1) (:helpers effect-holds-p))
+      (deflaw-set request-laws (:laws effect))
+      (deflaw-set payment
+        (:law-set request-laws)
+        (:law effect :execution-model :sequential :observation :balances))
+      (defrequirements operation
+        (:include payment)
+        (:bind effect (:property verifies-effect))
+        (:bind (:law effect :observation :balances :execution-model :sequential)
+               (:property verifies-effect))
+        (:policy (:policy-version 1 :requirements ((:kind :min-checked-trials :count 2)))))
+      (ok (equal before (requirements-data 'operation)))
+      (ok (equal assessed (assess-requirements 'operation :evidence evidence))))))
+
+(deftest declarative-law-requirements-preserve-forward-references-and-replacement
+  (let ((*registry* (make-hash-table-registry)))
+    (defrequirements operation (:include payment) (:bind effect (:property verifies-effect)))
+    (ok (eq :unknown-law-set
+            (getf (first (getf (requirements-data 'operation) :diagnostics)) :kind)))
+    (deflaw-set payment (:laws effect))
+    (ok (eq :unknown-law (row-status (assess-requirements 'operation))))
+    (deflaw effect (:revision 1))
+    (let ((before (requirements-data 'operation))
+          (description (with-output-to-string (stream)
+                         (describe-requirements 'operation :stream stream))))
+      (ok (eq :missing-specification (row-status (assess-requirements 'operation))))
+      (ok (search "MISSING: the bound definition is not registered" description))
+      (ok (signals (defrequirements operation
+                     (:include payment)
+                     (:bind effect (:property verifies-effect))
+                     (:bind (:law effect) (:property unrelated)))
+                   'invalid-argument))
+      (ok (equal before (requirements-data 'operation))))
+    (defrequirements operation (:include payment))
+    (ok (eq :unmapped (getf (row (requirements-data 'operation)) :binding-status)))
+    (deflaw-set payment)
+    (ok (eq :empty (getf (assess-requirements 'operation) :verdict)))))
+
+(deftest malformed-law-declaration-clauses-are-refused
+  (dolist (form '((deflaw effect)
+                  (deflaw effect (:revision 1) (:revision 2))
+                  (deflaw effect (:revision 1) (:revision . 2))
+                  (deflaw-set payment (:laws))
+                  (deflaw-set payment (:include request-laws))
+                  (defrequirements operation (:include))
+                  (defrequirements operation (:bind effect))
+                  (defrequirements operation (:policy nil) (:policy nil))
+                  (defrequirements operation (:requires effect))))
+    (ok (signals (macroexpand-1 form) 'invalid-argument))))
+
+(deftest malformed-law-declarations-report-the-syntax-error
+  (let ((report (handler-case (progn (macroexpand-1 '(deflaw effect)) nil)
+                  (invalid-argument (condition) (princ-to-string condition)))))
+    (ok (search "expected a :REVISION clause" report))
+    (ok (not (search "not of type" report)))))
+
+(deftest invalid-law-values-report-the-registration-error
+  (let ((*registry* (make-hash-table-registry)))
+    (let ((report (handler-case (progn (deflaw effect (:revision 0)) nil)
+                    (invalid-argument (condition) (princ-to-string condition)))))
+      (ok (search "expected a positive integer" report))
+      (ok (not (search "not of type" report))))))
 
 (deftest resolves-namespaces-diamonds-and-scopes
   (flet ((build (reverse-p)

@@ -45,9 +45,9 @@ check. Load `cl-spec/rove` and a generator backend such as `cl-spec/check-it`
 to turn a contract into a Rove test.
 [Contract runner guide](docs/guides/contract-runner.md)
 
-`register-law-set` and `register-requirements` describe which scoped laws
-an operation must check. `check-requirements` runs explicitly bound properties
-or Function Specs and reports missing specifications, finite evidence and
+`deflaw`, `deflaw-set` and `defrequirements` declare which scoped laws an
+operation must check. `check-requirements` runs explicitly bound properties or
+Function Specs and reports missing specifications, finite evidence and
 declaration freshness. [Law requirements guide](docs/guides/law-requirements.md)
 
 ## Systems
