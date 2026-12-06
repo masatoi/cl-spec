@@ -127,7 +127,8 @@ written counts as one, so sharing inflates it whatever the structure holding it.
 Each distinct cons or vector is walked once and its expanded size memoized, and
 the walk stops as soon as it meets a cycle, has visited LIMIT distinct conses and
 vectors, or the expanded size passes LIMIT.  Its stack depth is bounded by LIMIT
-too."
+too.  A form holding a multidimensional array is not estimated and keeps its
+labels."
   (let ((sizes (make-hash-table :test #'eq))
         (visited 0))
     (labels ((give-up () (return-from prints-small-without-labels-p nil))
@@ -143,10 +144,16 @@ too."
                        (setf (gethash node sizes) :open)
                        (let ((total (if (consp node)
                                         (+ 1 (size (car node)) (size (cdr node)))
-                                        (1+ (loop for element across node
-                                                  sum (size element))))))
+                                        (let ((sum 1))
+                                          (loop for element across node
+                                                do (incf sum (size element))
+                                                   (when (> sum limit) (give-up)))
+                                          sum))))
                          (when (> total limit) (give-up))
                          (setf (gethash node sizes) total))))))
+                 ;; The printer writes a multidimensional array's elements too.
+                 ;; Their printed size is not estimated: such a form keeps labels.
+                 ((and (arrayp node) (not (vectorp node))) (give-up))
                  (t 1))))
       (size object)
       t)))

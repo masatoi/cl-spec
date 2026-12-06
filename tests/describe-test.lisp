@@ -605,6 +605,22 @@ the tests describe."
       (ok (< (length text) 5000))
       (ok (contains-p text "#1=")))))
 
+(deftest shared-multidimensional-arrays-print-in-bounded-space
+  ;; Three 1x20 arrays in memory, 20^3 = 8000 leaves once every reference is
+  ;; written out.  The printer walks a multidimensional array's elements too.
+  (let ((form 'leaf))
+    (loop repeat 3 do (setf form (make-array '(1 20) :initial-element form)))
+    (let ((text (rendered-form form)))
+      (ok (< (length text) 5000))
+      (ok (contains-p text "#1=")))))
+
+(deftest a-shared-tail-holding-a-string-prints-as-written
+  ;; A string is an array too; only multidimensional arrays keep labels.
+  (let* ((tail (list "amount"))
+         (text (rendered-form (list (list* 'balance tail) (list* 'list tail)))))
+    (ok (not (contains-p text "#1=")))
+    (ok (contains-p text "(balance \"amount\")"))))
+
 (deftest a-small-shared-vector-prints-as-written
   (let* ((shared (vector 'amount))
          (text (rendered-form (list shared shared))))
