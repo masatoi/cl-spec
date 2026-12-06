@@ -71,8 +71,9 @@ rejections and exhaustion are reported. Exhausting the finite budget signals
 `generation-budget-exhausted` and is never a claim that the spec is
 unsatisfiable. Validation predicates and readers are contractually
 non-destructive — they must not modify their input or anything reachable from it
-— and cl-spec neither detects nor restores a violation. The `describe-*` printers
-remain stubs. The cl-mcp adapter lives
+— and cl-spec neither detects nor restores a violation. Human-readable views
+(`describe-spec`, `describe-property`, `describe-function`,
+`describe-requirements`) project the structured data and run no check. The cl-mcp adapter lives
 in cl-mcp, not here.
 
 ## Development With cl-mcp
@@ -190,7 +191,7 @@ a single batch cleanup, so a mallet warning does not block a PR today.
 
 Follow §70 of the specification. Steps 1-17 (Semantic IR through the function
 checker) are done, including the vertical slice of §67, and step 18
-(introspection) is done except for the `describe-*` printers. Step 19, runtime
+(introspection) is done, including the `describe-*` views. Step 19, runtime
 instrumentation, and function-level custom argument-set generation are also
 implemented. Extended argument contracts remain deferred.
 

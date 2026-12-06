@@ -312,9 +312,12 @@
                 #:register-generator)
   (:import-from #:cl-spec/src/tagged-union
                 #:tagged-union-branch)
-  (:import-from #:cl-spec/src/introspection
+  (:import-from #:cl-spec/src/describe
                 #:describe-spec
                 #:describe-property
+                #:describe-function
+                #:describe-requirements)
+  (:import-from #:cl-spec/src/introspection
                 #:spec-data
                 #:property-data
                 #:function-spec-data
@@ -579,6 +582,8 @@
            ;; Introspection
            #:describe-spec
            #:describe-property
+           #:describe-function
+           #:describe-requirements
            #:spec-data
            #:tagged-union-branch
            #:property-data

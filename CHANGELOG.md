@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+- Read a registered specification as text. `describe-function` gathers a
+  function's contract, the properties about it and its law requirements, and
+  says so when the contract is missing. `describe-spec`, `describe-property`
+  and `describe-requirements` cover the other definitions. `:detail` selects
+  the contract summary, the full declaration, how it is verified, or the
+  evidence in supplied results and requirement records. The views run no
+  check and print every status keyword as recorded.
+  `describe-spec` and `describe-property` now take `&key stream registry detail`
+  instead of an optional stream; they were stubs that always signalled
+  `not-implemented`.
+  [Design](docs/superpowers/specs/2026-12-06-human-readable-specs-design.md)
+
 ## v1.1.1
 
 - Use law requirements and state frames to verify property registration.

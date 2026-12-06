@@ -24,7 +24,7 @@ through the same single-trial path, with no generation. Custom generators are
 implemented for functions of no arguments. Runtime instrumentation supports input,
 output and postcondition scopes through the optional `cl-spec/instrument` system;
 a state-observing contract refuses instrumentation.
-The `describe-*` printers remain stubs. The cl-mcp adapter lives in cl-mcp, not here.
+The `describe-*` functions print human-readable views of the same data. The cl-mcp adapter lives in cl-mcp, not here.
 
 ## Evidence and execution results
 
@@ -1370,6 +1370,40 @@ See specification §38.1 for the full contract.
 Backend implementers must supply explicit nonnegative `:trials` counts and
 observations for failures. Missing counts or contradictory evidence signal
 `invalid-backend-result`; see specification §14 for the outcome protocol.
+
+## Reading a specification
+
+The `describe-*` functions print human-readable views of the data that
+`spec-data`, `property-data`, `function-spec-data` and `requirements-data`
+return. They run no check, call no predicate or target, and write nothing to
+the registry.
+
+```lisp
+(cl-spec:describe-function 'withdraw!)                       ; contract summary
+(cl-spec:describe-function 'withdraw! :detail :full)         ; + IR, dependencies, digest
+(cl-spec:describe-function 'withdraw! :detail :verification) ; generators, fixture, policy
+(cl-spec:describe-function 'withdraw! :detail :evidence
+                           :results (list (cl-spec:check-function 'withdraw! :trials 50))
+                           :evidence (getf (cl-spec:check-requirements 'withdraw!) :evidence))
+(cl-spec:describe-property 'withdraw-preserves-total)
+(cl-spec:describe-spec 'account :detail :full)
+(cl-spec:describe-requirements 'withdraw!)
+```
+
+`describe-function` takes the function's name. It lists the function's contract,
+the properties `:about` it and its law requirements. If no contract is
+registered, it says so and still lists the other two. With `:detail :evidence`,
+it shows only the results and evidence records you pass. A definition or
+obligation with nothing supplied is reported as unverified.
+
+Every status is printed as the keyword the data carries, followed by a fixed
+explanation in brackets, for example
+`:bound [bound to a registered definition (this is not evidence)]`.
+A result is compared with the current definition through its saved digest
+(`:declaration-matches` or `:declaration-changed`). Implementation bodies are
+outside the digest, and the view says so. All keywords accept `:stream` (a
+stream, or `t`) and `:registry`. The text layout is for people; programs should
+read the structured data.
 
 ## Input coverage
 
