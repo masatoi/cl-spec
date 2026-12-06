@@ -85,7 +85,7 @@
 | 反例artifactと直接再検査 | 実装済み | `make-counterexample-artifact`、`serialize-counterexample-artifact`／`deserialize-counterexample-artifact`（reader を使わない有界codec）、`recheck-counterexample`。再生成によるreplayとは別の操作（§57、§73.5 addendum: counterexample artifacts） |
 | 検証の十分性評価 | 実装済み | `evidence-summary`、`assess-evidence`。`:passed`と、方針を満たした`:satisfied`を区別する（Evidence sufficiency addendum） |
 | Coverage | 実装済み（宣言から導ける範囲） | `coverage-schema`、`coverage-data`、実行関数の`:coverage`オプション。計測していない次元は未測定と明示する（`docs/superpowers/specs/2026-09-27-coverage-protocol-design.md`） |
-| 人間向けdescribeプリンター | 未実装 | `describe-spec`、`describe-property`はstub |
+| 人間向けdescribeビュー | 実装済み（テキスト） | `describe-spec`、`describe-property`、`describe-function`、`describe-requirements`。構造化データの投影で、検査を実行しない。Markdown出力は未実装（`docs/superpowers/specs/2026-12-06-human-readable-specs-design.md`） |
 | Instrumentation | 実装済み | 独立system、`:input` / `:output` / `:post`。`instrumentation-status`で導入状態と宣言の鮮度を、`refresh-instrumentation`で再構築を扱う（Instrumentation freshness addendum） |
 | cl-mcp adapter | cl-mcp側に実装 | 本リポジトリには無い。`spec-list`・`spec-symbol`・`spec-describe`・`spec-check`。公開名や想定tool名の存在を利用可能の根拠にしない |
 | 状態隔離 | 一部実装 | `:fixture`の`:isolation :fresh`と§41の状態機械は、試行ごとに定義者が新しいメモリ内状態を用意する |

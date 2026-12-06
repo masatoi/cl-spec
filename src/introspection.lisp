@@ -1,9 +1,9 @@
 ;;;; src/introspection.lisp
 ;;;;
 ;;;; Introspection API (specification §38).  Structured data is the primary
-;;;; representation and the DESCRIBE-* functions are projections of it, because
-;;;; the intended first-class consumer is a coding agent rather than a human
-;;;; reading a REPL transcript.
+;;;; representation, because the intended first-class consumer is a coding
+;;;; agent rather than a human reading a REPL transcript.  The human-readable
+;;;; DESCRIBE-* views in src/describe.lisp are projections of this data.
 
 (defpackage #:cl-spec/src/introspection
   (:use #:cl)
@@ -24,8 +24,6 @@
                 #:map-of-spec #:map-spec-key-test #:map-count-constraint-plist)
   (:import-from #:cl-spec/src/schema #:definition-metadata)
   (:import-from #:cl-spec/src/execution #:snapshot-value)
-  (:import-from #:cl-spec/src/conditions
-                #:not-implemented)
   (:import-from #:cl-spec/src/registry
                 #:*registry*
                 #:check-registry
@@ -94,9 +92,7 @@
   (:import-from #:cl-spec/src/utils/source-location
                 #:source-location-file
                 #:source-location-package)
-  (:export #:describe-spec
-           #:describe-property
-           #:spec-data
+  (:export #:spec-data
            #:property-data
            #:function-spec-data
            #:semantic-data))
@@ -436,21 +432,3 @@ follows."
         :function-spec (when (nth-value 1 (find-function-spec symbol registry)) symbol)
         :property (when (nth-value 1 (find-property symbol registry)) symbol)
         :properties-about (properties-for symbol registry)))
-
-(defun describe-spec (spec-designator &optional (stream *standard-output*))
-  "Print a human readable rendering of (SPEC-DATA SPEC-DESIGNATOR) to STREAM.
-
-Returns NIL.  This is a projection of SPEC-DATA and must not report anything
-SPEC-DATA does not already carry.
-
-Not implemented yet."
-  (declare (ignore spec-designator stream))
-  (error 'not-implemented :operator 'describe-spec))
-
-(defun describe-property (property-designator &optional (stream *standard-output*))
-  "Print a human readable rendering of (PROPERTY-DATA PROPERTY-DESIGNATOR) to
-STREAM.  Returns NIL.
-
-Not implemented yet."
-  (declare (ignore property-designator stream))
-  (error 'not-implemented :operator 'describe-property))

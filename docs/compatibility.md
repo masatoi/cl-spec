@@ -104,8 +104,10 @@ and `format-check-summary` may change. [Core API reference](api/cl-spec.md)
   conformance checks can grow or be refined. The fixture variable
   `*registry-constructor*` is reserved. [Self-specification guide](guides/self-specification-guide.md)
 
-`describe-spec`, `describe-property`, their stub condition and the
-`*spec-primitives*` variable are reserved. Backend construction and
+The text layout of `describe-spec`, `describe-property`, `describe-function`
+and `describe-requirements` can change during 1.x; read the structured data
+they project when a program needs the content. The `*spec-primitives*`
+variable is reserved. Backend construction and
 specialization, custom evaluator methods, observation constructors, reporting
 hooks and other `cl-spec/src/...` implementation APIs can change during 1.x.
 Read the documented capability and evidence projections to inspect the bundled
