@@ -180,17 +180,18 @@ the return value."
 (defun named-condition-p (element)
   "True when ELEMENT of a condition clause is written as a named condition.
 
-A list headed by a keyword is read as a named condition.  As an ordinary form
-it would call the keyword as a function; PARSE-CONDITION-FORMS refuses the
-element when the keyword has a function definition, so such a call is never
-reread as a label."
-  (and (consp element) (keywordp (first element))))
+A named condition is ((NAME [DOCUMENTATION]) FORM): a list whose first element is
+itself a list headed by a keyword.  No Common Lisp form has that shape -- the car
+of a compound form is a symbol or a lambda expression (CLHS 3.1.2.1.2) -- so no
+form that was valid before named conditions existed is reread as one, whatever
+functions, local or global, are defined on keywords."
+  (and (consp element) (consp (first element)) (keywordp (first (first element)))))
 
 (defun parse-condition-forms (clause elements)
   "Split the ELEMENTS of a :PRE, :POST, :POST-VALUES or :STATE-POST CLAUSE.
 
-An element is either an ordinary form or a named condition, (NAME FORM) or
-(NAME DOCUMENTATION FORM), where NAME is a keyword unique within the clause and
+An element is either an ordinary form or a named condition, ((NAME) FORM) or
+((NAME DOCUMENTATION) FORM), where NAME is a keyword unique within the clause and
 DOCUMENTATION a string.  Return two values: the forms in order with the names
 taken off, so they compile and run exactly as if written bare, and a list
 aligned with them holding (:NAME NAME [:DOCUMENTATION STRING]) for each named
@@ -198,36 +199,30 @@ form and NIL for each other one, or NIL when no form is named."
   (let ((forms '()) (table '()) (seen '()))
     (dolist (element elements)
       (if (named-condition-p element)
-          (let ((name (first element)) (rest (rest element)))
-            (when (fboundp name)
-              ;; A keyword can be given a function definition, and then this
-              ;; element was a call to it before named conditions existed.
-              ;; Refuse rather than silently reread a call as a label.
+          (let* ((head (first element))
+                 (name (first head)))
+            (unless (and (proper-list-p element) (= 2 (length element))
+                         (proper-list-p head)
+                         (or (= 1 (length head))
+                             (and (= 2 (length head)) (stringp (second head)))))
               (function-spec-error
                clause
-               (format nil "~S names a function, so ~S is ambiguous: write the call inside ~
-                            another form, or choose another condition name"
-                       name element)))
-            (unless (and (proper-list-p element)
-                         (or (= 1 (length rest))
-                             (and (= 2 (length rest)) (stringp (first rest)))))
-              (function-spec-error
-               clause
-               (format nil "the named condition ~S must be (~S FORM) or ~
-                            (~S \"documentation\" FORM)"
+               (format nil "the named condition ~S must be ((~S) FORM) or ~
+                            ((~S \"documentation\") FORM)"
                        name name name)))
-            (when (stringp (car (last rest)))
+            (when (stringp (second element))
               (function-spec-error
                clause
-               (format nil "the named condition ~S has documentation but no condition form"
+               (format nil "the named condition ~S has a string where its condition form ~
+                            belongs; put documentation inside the name list"
                        name)))
             (when (member name seen)
               (function-spec-error
                clause (format nil "the condition name ~S appears twice in one clause" name)))
             (push name seen)
-            (push (car (last rest)) forms)
-            (push (if (= 2 (length rest))
-                      (list :name name :documentation (first rest))
+            (push (second element) forms)
+            (push (if (second head)
+                      (list :name name :documentation (second head))
                       (list :name name))
                   table))
           (progn (push element forms) (push nil table))))
@@ -976,6 +971,10 @@ sees the parameters. :POST sees them and RESULT, the primary returned value.
 :POST-VALUES is exclusive with :POST and requires one unique name per fixed return.
 It binds the returned values and keeps RESULT as the primary value. Missing values
 bind to NIL if a consumer runs the post predicate without return validation.
+A FORM in :PRE, :POST, :POST-VALUES or :STATE-POST may be written as a named
+condition, ((NAME) FORM) or ((NAME DOCUMENTATION) FORM), NAME a keyword unique in
+its clause; the name labels the form and changes neither its evaluation nor the
+failure identity.
 
 :SIGNALS requires an error escaping the target to satisfy SPEC. Normal return
 fails; :SIGNALS cannot coexist with :RETURNS or :POST. Warnings and non-error

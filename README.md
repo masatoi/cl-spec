@@ -481,16 +481,18 @@ inside a case, can carry a keyword name and an optional description:
 ```lisp
 (cl-spec:defspec-function withdraw
   (:args (balance (range integer 0 *)) (amount (range integer 1 *)))
-  (:pre (:covered "The balance covers the amount." (<= amount balance)))
+  (:pre ((:covered "The balance covers the amount.") (<= amount balance)))
   (:returns integer)
-  (:post (:non-negative (>= result 0))
-         (:exact-deduction "The balance decreases by exactly the amount."
+  (:post ((:non-negative) (>= result 0))
+         ((:exact-deduction "The balance decreases by exactly the amount.")
           (= result (- balance amount)))))
 ```
 
-A named condition is `(NAME FORM)` or `(NAME "description" FORM)`. Named and
+A named condition is `((NAME) FORM)` or `((NAME "description") FORM)`. Named and
 plain forms can be mixed. A name is unique within its clause; the same name may
-appear in another clause or another case.
+appear in another clause or another case. No Lisp form starts with a list such
+as `(:covered ...)`, so a plain form, including a call to a function defined on a
+keyword, is never read as a name.
 
 The name only labels the form. The forms run exactly as they would without names,
 in the same order and stopping at the first false one. A failure is still
@@ -511,10 +513,7 @@ shows the condition that failed by clause and position, and adds its name when
 the result was produced for the current declaration.
 
 Names and descriptions are part of the declaration digest, so changing either
-marks earlier evidence as stale. A list headed by a keyword is always read as a
-named condition. If the keyword has a function definition, the contract is
-refused rather than reading a call as a label. `defproperty` bodies do not take
-names.
+marks earlier evidence as stale. `defproperty` bodies do not take names.
 
 ## Checking one concrete invocation
 

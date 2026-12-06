@@ -12,7 +12,8 @@
   (:import-from #:cl-spec/main
                 #:*registry* #:make-hash-table-registry #:defspec-function
                 #:check-function #:result-data #:function-spec-data #:definition-digest
-                #:describe-function #:invalid-function-spec-form)
+                #:describe-function #:invalid-function-spec-form
+                #:check-call #:call-check-result-status #:check-fixture)
   (:import-from #:cl-spec/src/function-spec
                 #:resolve-function-spec)
   (:import-from #:cl-spec/src/function-spec-definition
@@ -51,12 +52,12 @@
   (if named
       `(defspec-function ,target
          (:args (balance (range integer 0 1000)) (amount (range integer 1 1000)))
-         (:pre (:admitted "The amount fits the balance." (<= amount balance)))
+         (:pre ((:admitted "The amount fits the balance.") (<= amount balance)))
          (:returns integer)
-         (:post (:non-negative (>= result 0))
+         (:post ((:non-negative) (>= result 0))
                 (<= result balance)
-                (:exact-deduction "Exactly the amount is taken."
-                                  (= result (- balance amount)))))
+                ((:exact-deduction "Exactly the amount is taken.")
+                 (= result (- balance amount)))))
       `(defspec-function ,target
          (:args (balance (range integer 0 1000)) (amount (range integer 1 1000)))
          (:pre (<= amount balance))
@@ -72,8 +73,8 @@
          (:args (cell (list-of (range integer 0 10) :min-length 1 :max-length 1)))
          (:capture (before (car cell)))
          (:returns integer)
-         (:state-post (:grew (> (car cell) before))
-                      (:by-one "The cell grows by exactly one." (= (car cell) (1+ before)))))
+         (:state-post ((:grew) (> (car cell) before))
+                      ((:by-one "The cell grows by exactly one.") (= (car cell) (1+ before)))))
       `(defspec-function ,target
          (:args (cell (list-of (range integer 0 10) :min-length 1 :max-length 1)))
          (:capture (before (car cell)))
@@ -102,7 +103,7 @@
         (:args (amount (range integer 1 200)))
         (:cases
          (:small (:when (< amount 100)) (:returns symbol)
-          (:post (:is-small "Small amounts are :SMALL." (eq result :small))))
+          (:post ((:is-small "Small amounts are :SMALL.") (eq result :small))))
          (:large (:when (>= amount 100)) (:returns symbol) (:post (eq result :large)))))
       (defspec-function nc-size
         (:args (amount (range integer 1 200)))
@@ -135,6 +136,29 @@
   "Return what DESCRIBE-FUNCTION prints for NAME."
   (with-output-to-string (stream)
     (apply #'describe-function name :stream stream arguments)))
+
+(defun field-line-p (text label value)
+  "True when a line of TEXT shows LABEL and then VALUE as the value after it."
+  (with-input-from-string (stream text)
+    (loop for line = (read-line stream nil)
+          while line
+          thereis (let* ((trimmed (string-left-trim " " line))
+                         (rest (and (eql 0 (search label trimmed))
+                                    (string-trim " " (subseq trimmed (length label))))))
+                    (equal rest value)))))
+
+(defun define-fixture-bump ()
+  "Register NC-WRONG-BUMP with a fixture whose recipe START :SETUP turns into a cell
+holding 10 + START, and a named postcondition the even results violate."
+  (defspec-function nc-wrong-bump
+    (:args (cell (list-of (range integer 0 100) :min-length 1 :max-length 1)))
+    (:fixture (:isolation :fresh) (:version 1)
+     (:recipe (start (range integer 0 10)))
+     (:setup (context) (list (list (+ 10 start))))
+     (:cleanup (context) nil))
+    (:returns integer)
+    (:post (integerp result)
+           ((:odd "The result is odd.") (oddp result)))))
 
 ;;; Semantics are those of the bare forms.
 
@@ -184,6 +208,20 @@
                  (getf small :condition-names)))
       (ok (eq :absent (getf large :condition-names :absent))))))
 
+(deftest a-table-that-names-nothing-is-dropped
+  (let ((*registry* (make-hash-table-registry)))
+    (define-debit 'nc-debit)
+    (let ((contract (resolve-function-spec 'nc-debit *registry*))
+          (before (definition-digest 'nc-debit :entity-kind :function-spec)))
+      (reinitialize-instance contract :condition-names '(:post (nil nil nil)))
+      (ok (null (function-spec-condition-names contract)))
+      (ok (eq :absent (getf (function-spec-data 'nc-debit) :condition-names :absent)))
+      (ok (equal before (definition-digest 'nc-debit :entity-kind :function-spec)))
+      (testing "a clause that names something is kept beside one that does not"
+        (reinitialize-instance contract
+                               :condition-names '(:pre ((:name :a)) :post (nil nil nil)))
+        (ok (equal '(:pre ((:name :a))) (function-spec-condition-names contract)))))))
+
 (deftest a-contract-without-names-projects-as-before
   (let ((*registry* (make-hash-table-registry)))
     (define-debit 'nc-debit)
@@ -201,11 +239,11 @@
           (named (digest (lambda ()
                            (defspec-function nc-debit
                              (:args (balance integer) (amount integer))
-                             (:post (:exact (= result (- balance amount))))))))
+                             (:post ((:exact) (= result (- balance amount))))))))
           (documented (digest (lambda ()
                                 (defspec-function nc-debit
                                   (:args (balance integer) (amount integer))
-                                  (:post (:exact "Exact." (= result (- balance amount)))))))))
+                                  (:post ((:exact "Exact.") (= result (- balance amount)))))))))
       (ok (not (equal bare named)))
       (ok (not (equal named documented))))))
 
@@ -238,12 +276,15 @@
 ;;; Refusals at definition time
 
 (deftest malformed-named-conditions-are-refused
-  (dolist (clause '((:post (:a (>= result 0)) (:a (<= result 9)))
-                    (:post (:lonely))
-                    (:post (:doc-only "Only documentation."))
-                    (:post (:two-forms (>= result 0) (<= result 9)))
-                    (:post (:not-a-doc 1 (>= result 0)))
-                    (:post (:dotted . (>= result 0)))))
+  (dolist (clause '((:post ((:a) (>= result 0)) ((:a) (<= result 9)))
+                    (:post ((:lonely)))
+                    (:post ((:doc-only "Only documentation.")))
+                    (:post ((:two-forms) (>= result 0) (<= result 9)))
+                    (:post ((:not-a-doc 1) (>= result 0)))
+                    (:post ((:extra "Doc." :more) (>= result 0)))
+                    (:post ((:string-form) "Not a form."))
+                    (:post ((:dotted) . result))
+                    (:post ((:dotted-head . "Doc.") (>= result 0)))))
     (ok (refusal `(defspec-function nc-debit
                     (:args (balance integer) (amount integer))
                     ,clause))))
@@ -251,19 +292,28 @@
     (ok (refusal '(defspec-function nc-size
                    (:args (amount integer))
                    (:cases (:only (:when t) (:returns symbol)
-                            (:post (:a (symbolp result)) (:a (eq result :x))))))))))
+                            (:post ((:a) (symbolp result)) ((:a) (eq result :x))))))))))
 
-(deftest a-keyword-with-a-function-definition-is-not-read-as-a-name
-  (unwind-protect
-       (progn
-         (setf (fdefinition :nc-probe) (lambda (value) (integerp value)))
-         (let ((condition (refusal '(defspec-function nc-debit
-                                     (:args (balance integer) (amount integer))
-                                     (:post (:nc-probe result))))))
-           (ok condition)
-           (ok (search "names a function"
-                       (cl-spec/main:invalid-function-spec-form-reason condition)))))
-    (fmakunbound :nc-probe)))
+;;; A call stays a call
+
+(defun nc-identity (x)
+  "Return X."
+  x)
+
+(deftest a-call-headed-by-a-keyword-is-not-read-as-a-name
+  ;; A list headed by a keyword is an ordinary call, here to a local function;
+  ;; only ((NAME ...) FORM) names a condition.
+  (let ((*registry* (make-hash-table-registry)))
+    (flet ((:positive (value) (plusp value)))
+      (defspec-function nc-identity
+        (:args (x (range integer -5 5)))
+        (:pre (:positive x))
+        (:returns integer)))
+    (let ((data (function-spec-data 'nc-identity)))
+      (ok (equal '((:positive x)) (getf data :preconditions)))
+      (ok (eq :absent (getf data :condition-names :absent))))
+    (ok (eq :rejected (call-check-result-status (check-call 'nc-identity '(-1)))))
+    (ok (eq :passed (call-check-result-status (check-call 'nc-identity '(1)))))))
 
 ;;; The human-readable view
 
@@ -308,3 +358,51 @@
     (ok (search "case              :small" text))
     (ok (search ":post form 0 :is-small" text))
     (ok (search "Small amounts are :SMALL." text))))
+
+(deftest describe-function-separates-a-fixture-recipe-from-the-arguments
+  (let ((*registry* (make-hash-table-registry)))
+    (define-fixture-bump)
+    (testing "a generated run"
+      (let ((text (describe-text 'nc-wrong-bump :detail :evidence
+                                 :results (list (check-function 'nc-wrong-bump
+                                                                :trials 20 :seed 11)))))
+        (ok (search ":post form 1 :odd" text))
+        (ok (search "The result is odd." text))
+        (ok (field-line-p text "recipe" "0"))
+        (ok (field-line-p text "setup arguments" "((10))"))))
+    (testing "one recipe checked by CHECK-FIXTURE"
+      (let ((text (describe-text 'nc-wrong-bump :detail :evidence
+                                 :results (list (check-fixture 'nc-wrong-bump 4)))))
+        (ok (search ":post form 1 :odd" text))
+        (ok (field-line-p text "recipe" "4"))
+        (ok (field-line-p text "setup arguments" "((14))"))))
+    (testing "one call checked by CHECK-CALL"
+      (let ((text (describe-text 'nc-wrong-bump :detail :evidence
+                                 :results (list (check-call 'nc-wrong-bump '((30)))))))
+        (ok (search ":post form 1 :odd" text))
+        (ok (field-line-p text "arguments" "((30))"))
+        (ok (not (search "recipe" text)))))))
+
+(deftest a-failed-condition-is-named-from-the-compared-definition
+  ;; The name is read from the definition object whose digest was compared, so a
+  ;; definition registered under the name afterwards cannot lend it its names.
+  (let ((*registry* (make-hash-table-registry)))
+    (define-debit 'nc-wrong-debit :named t)
+    (let* ((result (check-function 'nc-wrong-debit :trials 20 :seed 11))
+           (subject (getf (cl-spec/main:evidence-summary result) :subject)))
+      (multiple-value-bind (match compared)
+          (cl-spec/src/description/evidence:declaration-match :function-spec subject *registry*)
+        (ok (eq :declaration-matches match))
+        (ok (eq compared (resolve-function-spec 'nc-wrong-debit *registry*)))
+        (defspec-function nc-wrong-debit
+          (:args (balance (range integer 0 1000)) (amount (range integer 1 1000)))
+          (:returns integer)
+          (:post ((:renamed-zero) (>= result 0))
+                 ((:renamed-one) (<= result balance))
+                 ((:renamed-two) (= result (- balance amount)))))
+        (let ((section (prin1-to-string
+                        (cl-spec/src/description/evidence::failure-section
+                         result match compared))))
+          (ok (search ":exact-deduction" section :test #'char-equal))
+          (ok (not (search ":renamed" section :test #'char-equal))))))))
+

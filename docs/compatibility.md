@@ -28,12 +28,12 @@ reserved for the implementation. [Generation and shrinking](../README.md#known-l
 | Saved evidence and coverage | `evidence-summary`, `assess-evidence`, `coverage-schema`, `coverage-data`, `format-check-summary` |
 | Counterexamples | `counterexample-artifact`, `make-counterexample-artifact`, `counterexample-artifact-data`, `serialize-counterexample-artifact`, `deserialize-counterexample-artifact`, `recheck-counterexample`, `observation-failure-p`, `failure-identities-match-p` |
 
-In `:pre`, `:post`, `:post-values` and `:state-post`, a list headed by a keyword
-is a named condition. Earlier versions compiled it as a call to the keyword as a
-function. A contract whose condition keyword has a function definition is now
-refused; write such a call inside another form. Naming a form adds
-`:condition-names` to `function-spec-data` and changes the declaration digest. It
-leaves the evaluated forms and the failure identity unchanged.
+In `:pre`, `:post`, `:post-values` and `:state-post`, an element whose first
+element is a list headed by a keyword, `((NAME [DESCRIPTION]) FORM)`, is a named
+condition. No valid Lisp form has that shape, so an existing contract keeps its
+meaning. Naming a form adds `:condition-names` to `function-spec-data` and
+changes the declaration digest. It leaves the evaluated forms and the failure
+identity unchanged.
 
 Earlier versions accepted `(range nil 0 1)` as a real interval. This form now
 signals `invalid-spec-form` during normalization. Use `(range 0 1)` to keep

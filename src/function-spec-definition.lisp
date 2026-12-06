@@ -113,6 +113,15 @@ never adds, removes or reorders one, so evaluation is that of the forms alone."
                                    (second entry) clause)))
                        (push (second entry) seen))))))))))
 
+(defun named-clauses-only (names)
+  "Return NAMES without the clauses whose table names no form.
+
+A table of NILs labels nothing, and keeping it would put :CONDITION-NAMES into
+the projection and the digest of a contract that names nothing."
+  (loop for (clause table) on names by #'cddr
+        when (some #'identity table)
+          append (list clause table)))
+
 (defun keep-condition-names-current (initargs boundp names)
   "Return INITARGS, adding the pruned :CONDITION-NAMES when forms change without names.
 
@@ -371,7 +380,9 @@ predicate without its form would run while introspection reported no such clause
                     (function-case-condition-names case)
                     (list :post (function-case-postconditions case)
                           :state-post (function-case-state-postconditions case)))))
-      (when problem (refuse problem)))
+      (when problem (refuse problem))
+      (setf (slot-value case 'condition-names)
+            (named-clauses-only (function-case-condition-names case))))
     (let ((kind (function-case-outcome-kind case))
           (spec (function-case-outcome-spec case)))
       (setf (slot-value case 'outcome-spec)
@@ -800,7 +811,9 @@ would run while introspection reported no such clause"
                     (list :pre (function-spec-preconditions contract)
                           :post (function-spec-postconditions contract)
                           :state-post (function-spec-state-postconditions contract)))))
-      (when problem (refuse (function-spec-condition-names contract) problem)))
+      (when problem (refuse (function-spec-condition-names contract) problem))
+      (setf (slot-value contract 'condition-names)
+            (named-clauses-only (function-spec-condition-names contract))))
     ;; Cases are validated here, not only at their own construction, because a
     ;; contract can be built with case objects that were made earlier and their
     ;; :post-values names can only be checked against this contract's arguments.

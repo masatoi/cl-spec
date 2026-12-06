@@ -75,7 +75,7 @@ non-destructive — they must not modify their input or anything reachable from 
 (`describe-spec`, `describe-property`, `describe-function`,
 `describe-requirements`) project the structured data and run no check. A form in
 `:pre`, `:post`, `:post-values` or `:state-post` may be a named condition
-`(KEYWORD [DOCSTRING] FORM)`; the name only labels the form (evaluation and
+`((KEYWORD [DOCSTRING]) FORM)`; the name only labels the form (evaluation and
 failure identity are unchanged) and surfaces as `:condition-names`. The cl-mcp adapter lives
 in cl-mcp, not here.
 

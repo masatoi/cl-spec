@@ -16,8 +16,11 @@
   (:import-from #:cl-spec/src/evidence #:evidence-summary #:assess-evidence)
   (:import-from #:cl-spec/src/property-runner
                 #:property-result #:property-result-entity-kind #:result-data)
-  (:import-from #:cl-spec/src/introspection #:function-spec-data)
-  (:import-from #:cl-spec/src/function-spec #:call-check-result #:fixture-check-result)
+  (:import-from #:cl-spec/src/function-spec
+                #:call-check-result #:fixture-check-result #:call-check-data #:fixture-check-data)
+  (:import-from #:cl-spec/src/function-spec-definition
+                #:function-spec #:function-spec-condition-names #:function-spec-cases
+                #:function-case-name #:function-case-condition-names)
   (:import-from #:cl-spec/src/schema
                 #:resolve-definition #:definition-digest-for-comparison #:digest-exclusions)
   (:export #:result-subject #:declaration-match #:results-section))
@@ -40,18 +43,21 @@
 
 Returns :DECLARATION-MATCHES, :DECLARATION-CHANGED, :NOT-COMPARABLE when either
 digest is incomplete, or :DEFINITION-MISSING when nothing is registered under the
-name now."
+name now.  The second value is the definition object that was compared, or NIL;
+a caller that reads more of the declaration reads it from that object, since the
+registry may hold another definition under the name by then."
   (let ((saved (getf subject :definition-digest))
         (definition (when (member entity-kind '(:spec :property :function-spec))
                       (resolve-definition (getf subject :name) entity-kind registry))))
     (if (null definition)
-        :definition-missing
+        (values :definition-missing nil)
         (multiple-value-bind (digest complete)
             (definition-digest-for-comparison definition saved registry)
-          (cond ((not (and complete saved (getf subject :definition-digest-complete)))
-                 :not-comparable)
-                ((equal digest saved) :declaration-matches)
-                (t :declaration-changed))))))
+          (values (cond ((not (and complete saved (getf subject :definition-digest-complete)))
+                         :not-comparable)
+                        ((equal digest saved) :declaration-matches)
+                        (t :declaration-changed))
+                  definition)))))
 
 (defun dimension-field (dimension)
   "Return the line for one measured evidence DIMENSION."
@@ -94,6 +100,68 @@ POLICY is the policy the caller supplied, or NIL."
           ((eq :no-applicable-requirements (getf assessment :reason))
            (as-absent "no requirement of the supplied policy applies to this result")))))
 
+(defun collected (record)
+  "Return the value an availability RECORD holds and whether it was collected.
+
+Fixture runs save each call fact as (:AVAILABILITY :COLLECTED :VALUE VALUE), or
+with another availability when the fact could not be kept."
+  (if (eq :collected (getf record :availability))
+      (values (getf record :value) t)
+      (values nil nil)))
+
+(defun selected-failure (result)
+  "Return RESULT's failing observation as a plist, or NIL when it records none.
+
+The plist holds :TITLE, :REASON, :CASE, :EXPLANATION, :STATE, :RECIPE (fixture
+runs only), :ARGUMENTS and :ARGUMENTS-COLLECTED.  A generated run contributes its
+shrunk failure when there is one, else its first; a direct CHECK-CALL or
+CHECK-FIXTURE its one observation, when that did not pass.  A fixture run keeps
+the recipe apart from the arguments its :SETUP built, and unwraps the call facts
+it saved with their availability.  Nothing here runs anything."
+  (flet ((from-observation (title observation recipe-p recipe)
+           (when (and observation (member (getf observation :status) '(:failed :error)))
+             (if recipe-p
+                 (multiple-value-bind (arguments arguments-p)
+                     (collected (getf observation :arguments))
+                   (list :title title :reason (getf observation :reason)
+                         :case (getf observation :case)
+                         :explanation (collected (getf observation :explanation))
+                         :state (getf observation :state)
+                         :recipe recipe :recipe-p t
+                         :arguments arguments :arguments-collected arguments-p))
+                 (list :title title :reason (getf observation :reason)
+                       :case (getf observation :case)
+                       :explanation (getf observation :explanation)
+                       :state (getf observation :state)
+                       :arguments (getf observation :arguments) :arguments-collected t)))))
+    (typecase result
+      (property-result
+       (let* ((data (result-data result))
+              (shrunk (getf data :shrunk-failure))
+              (failure (or shrunk (getf data :failure)))
+              (title (if shrunk
+                         "failure (the shrunk failing observation)"
+                         "failure (the first failing observation; no shrunk one is recorded)")))
+         (when failure
+           (if (eq :fixture-recipe (getf failure :input-kind))
+               ;; A fixture trial's arguments are the one-element list of its recipe.
+               (let* ((recipe (first (getf failure :arguments)))
+                      (selected (from-observation title (getf failure :call-evidence) t
+                                                  recipe)))
+                 ;; The reason and case are kept outside the call evidence too.
+                 (or selected
+                     (list :title title :reason (getf failure :reason)
+                           :case (getf failure :case) :recipe recipe
+                           :recipe-p t :arguments-collected nil)))
+               (from-observation title failure nil nil)))))
+      (call-check-result
+       (from-observation "failure (the one checked call)"
+                         (getf (call-check-data result) :observation) nil nil))
+      (fixture-check-result
+       (let ((data (fixture-check-data result)))
+         (from-observation "failure (the one checked recipe)"
+                           (getf data :observation) t (getf data :recipe)))))))
+
 (defun failed-condition (failure)
   "Return (CLAUSE INDEX CASE) for the condition FAILURE records as not holding, or NIL.
 
@@ -109,51 +177,59 @@ the state evidence.  Nothing else names a single condition."
                 (integerp (getf state :index)))
            (list :state-post (getf state :index) (getf state :case))))))
 
-(defun condition-entry (data clause index case)
-  "Return the name entry the contract DATA gives the INDEXth CLAUSE form, or NIL.
-With CASE, the form is that case's."
-  (let ((owner (if case
-                   (find case (getf data :cases) :key (lambda (entry) (getf entry :name)))
-                   data)))
-    (nth index (getf (getf owner :condition-names) clause))))
+(defun condition-entry (contract clause index case)
+  "Return the name entry CONTRACT gives the INDEXth CLAUSE form, or NIL.
+With CASE, the form is that case's.  CONTRACT is the definition object whose
+digest was compared, never one looked up again by name."
+  (when (typep contract 'function-spec)
+    (let ((names (if case
+                     (let ((owner (find case (function-spec-cases contract)
+                                        :key #'function-case-name)))
+                       (and owner (function-case-condition-names owner)))
+                     (function-spec-condition-names contract))))
+      (nth index (getf names clause)))))
 
-(defun failure-section (result subject match registry)
-  "Return the section describing the failure RESULT selected, or NIL when it has none.
+(defun unnamed-reason (match)
+  "Return why a failed condition's name is not shown under declaration MATCH."
+  (ecase match
+    (:declaration-matches "(unnamed)")
+    (:declaration-changed "(name not shown: the declaration changed after this result)")
+    (:not-comparable "(name not shown: the declaration match could not be confirmed)")
+    (:definition-missing "(name not shown: no definition is registered under this name)")))
+
+(defun failure-section (result match definition)
+  "Return the section describing the failure RESULT records, or NIL when it has none.
 
 The failed condition is shown by clause and index, as the result records it.
-Its name and documentation are read from the current contract only when MATCH
-is :DECLARATION-MATCHES: under another declaration the same index may name a
-different form, so the name is not guessed."
-  (when (typep result 'property-result)
-    (let* ((data (result-data result))
-           (failure (or (getf data :shrunk-failure) (getf data :failure))))
-      (when failure
-        (let ((condition (failed-condition failure)))
-          (outline-section
-           (if (getf data :shrunk-failure)
-               "failure (the shrunk counterexample)"
-               "failure (the first counterexample; not shrunk)")
-           (outline-field "reason" (as-form (getf failure :reason)))
-           (when (getf failure :case)
-             (outline-field "case" (as-form (getf failure :case))))
-           (when condition
-             (destructuring-bind (clause index case) condition
-               (let ((entry (when (eq match :declaration-matches)
-                              (condition-entry (function-spec-data (getf subject :name)
-                                                                   :registry registry)
-                                               clause index case))))
-                 (list
-                  (outline-field "failed condition"
-                                 (as-form clause) (format nil "form ~D" index)
-                                 (cond (entry (as-form (getf entry :name)))
-                                       ((eq match :declaration-matches)
-                                        (as-absent "(unnamed)"))
-                                       (t (as-absent
-                                           (concatenate 'string "(name not shown: the"
-                                                        " declaration is not the one checked)")))))
-                  (when (getf entry :documentation)
-                    (outline-field "condition doc" (getf entry :documentation)))))))
-           (outline-field "arguments" (as-form (getf failure :arguments)))))))))
+Its name and documentation are read from DEFINITION, the object whose digest was
+compared, and only when MATCH is :DECLARATION-MATCHES: under another declaration
+the same index may name a different form, so the name is not guessed."
+  (let ((failure (selected-failure result)))
+    (when failure
+      (let ((condition (failed-condition failure)))
+        (outline-section
+         (getf failure :title)
+         (outline-field "reason" (as-form (getf failure :reason)))
+         (when (getf failure :case)
+           (outline-field "case" (as-form (getf failure :case))))
+         (when condition
+           (destructuring-bind (clause index case) condition
+             (let ((entry (when (eq match :declaration-matches)
+                            (condition-entry definition clause index case))))
+               (list
+                (outline-field "failed condition"
+                               (as-form clause) (format nil "form ~D" index)
+                               (if entry
+                                   (as-form (getf entry :name))
+                                   (as-absent (unnamed-reason match))))
+                (when (getf entry :documentation)
+                  (outline-field "condition doc" (getf entry :documentation)))))))
+         (when (getf failure :recipe-p)
+           (outline-field "recipe" (as-form (getf failure :recipe))))
+         (outline-field (if (getf failure :recipe-p) "setup arguments" "arguments")
+                        (if (getf failure :arguments-collected)
+                            (as-form (getf failure :arguments))
+                            (as-absent "not collected"))))))))
 
 (defun result-section (result index policy registry)
   "Return the section describing RESULT, the INDEXth supplied for its subject.
@@ -164,29 +240,30 @@ ASSESS-EVIDENCE and are shown as separate fields, so a run can be seen to meet a
 policy while a gap the policy does not ask about remains."
   (let* ((summary (evidence-summary result))
          (assessment (when policy (assess-evidence result policy)))
-         (subject (getf summary :subject))
-         (match (declaration-match (result-entity-kind result) subject registry)))
-    (outline-section
-     (format nil "result ~D" index)
-     (outline-field "execution status" (as-status :execution (getf summary :execution-status)))
-     (outline-field "declaration" (as-status :declaration match))
-     (outline-field "scope" (as-form (getf summary :scope)))
-     (mapcar #'dimension-field (getf summary :dimensions))
-     (findings-field "observed gaps" (getf summary :gaps))
-     (findings-field "observed unknowns" (getf summary :unknowns))
-     (if policy
-         (list (outline-field "policy" (as-form policy))
-               (outline-field "policy assessment"
-                              (as-status :assessment (getf assessment :assessment))
-                              (assessment-reason assessment policy))
-               (findings-field "policy gaps" (getf assessment :gaps))
-               (findings-field "policy unknowns" (getf assessment :unknowns)))
-         (outline-field "policy assessment" (as-status :assessment :not-assessed)
-                        (assessment-reason summary nil)))
-     (outline-field "limitations" (as-form (getf summary :limitations)))
-     (outline-field "not in the digest" (as-form (digest-exclusions)))
-     (when (eq :function-spec (result-entity-kind result))
-       (failure-section result subject match registry)))))
+         (subject (getf summary :subject)))
+    (multiple-value-bind (match definition)
+        (declaration-match (result-entity-kind result) subject registry)
+      (outline-section
+       (format nil "result ~D" index)
+       (outline-field "execution status" (as-status :execution (getf summary :execution-status)))
+       (outline-field "declaration" (as-status :declaration match))
+       (outline-field "scope" (as-form (getf summary :scope)))
+       (mapcar #'dimension-field (getf summary :dimensions))
+       (findings-field "observed gaps" (getf summary :gaps))
+       (findings-field "observed unknowns" (getf summary :unknowns))
+       (if policy
+           (list (outline-field "policy" (as-form policy))
+                 (outline-field "policy assessment"
+                                (as-status :assessment (getf assessment :assessment))
+                                (assessment-reason assessment policy))
+                 (findings-field "policy gaps" (getf assessment :gaps))
+                 (findings-field "policy unknowns" (getf assessment :unknowns)))
+           (outline-field "policy assessment" (as-status :assessment :not-assessed)
+                          (assessment-reason summary nil)))
+       (outline-field "limitations" (as-form (getf summary :limitations)))
+       (outline-field "not in the digest" (as-form (digest-exclusions)))
+       (when (eq :function-spec (result-entity-kind result))
+         (failure-section result match definition))))))
 
 (defun results-section (subjects results policy registry)
   "Return the Results section for SUBJECTS, a list of (ENTITY-KIND NAME).
