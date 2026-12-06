@@ -2,13 +2,13 @@
 
 Semantic IR, validation, structured explain, introspection, registry and the DSL.
 
-System `cl-spec`, 310 exported symbols. Docstrings are reproduced from the source; accessor entries use their class slot's documentation, and a leading summary paragraph is followed by the rest of the docstring verbatim.
+System `cl-spec`, 312 exported symbols. Docstrings are reproduced from the source; accessor entries use their class slot's documentation, and a leading summary paragraph is followed by the rest of the docstring verbatim.
 
 ## Contents
 
 **Macros**: [`defgenerator`](#defgenerator) · [`defproperty`](#defproperty) · [`defspec`](#defspec) · [`defspec-function`](#defspec-function) · [`defstate-machine`](#defstate-machine) · [`with-deadline-checkpoint`](#with-deadline-checkpoint)
 
-**Functions**: [`assess-evidence`](#assess-evidence) · [`assess-requirements`](#assess-requirements) · [`call-check-data`](#call-check-data) · [`call-check-result-failure-phase`](#call-check-result-failure-phase) · [`call-check-result-status`](#call-check-result-status) · [`capture-error-data`](#capture-error-data) · [`case-selection-error-data`](#case-selection-error-data) · [`check-call`](#check-call) · [`check-contracts`](#check-contracts) · [`check-deadline`](#check-deadline) · [`check-fixture`](#check-fixture) · [`check-function`](#check-function) · [`check-function-with-examples`](#check-function-with-examples) · [`check-requirements`](#check-requirements) · [`check-state-machine`](#check-state-machine) · [`clear-registry`](#clear-registry) · [`compile-explainer`](#compile-explainer) · [`compile-validator`](#compile-validator) · [`counterexample-artifact-data`](#counterexample-artifact-data) · [`coverage-schema`](#coverage-schema) · [`current-generator-backend`](#current-generator-backend) · [`definition-digest`](#definition-digest) · [`definition-metadata`](#definition-metadata) · [`describe-property`](#describe-property) · [`describe-spec`](#describe-spec) · [`deserialize-counterexample-artifact`](#deserialize-counterexample-artifact) · [`evidence-summary`](#evidence-summary) · [`explain`](#explain) · [`explain-data`](#explain-data) · [`failure-identities-match-p`](#failure-identities-match-p) · [`find-function-spec`](#find-function-spec) · [`find-generator`](#find-generator) · [`find-property`](#find-property) · [`find-spec`](#find-spec) · [`fixture-check-data`](#fixture-check-data) · [`format-check-summary`](#format-check-summary) · [`function-check-result-function`](#function-check-result-function) · [`function-spec-argument-schema`](#function-spec-argument-schema) · [`function-spec-data`](#function-spec-data) · [`generation-budget-exhausted-attempts`](#generation-budget-exhausted-attempts) · [`generation-budget-exhausted-budget`](#generation-budget-exhausted-budget) · [`generation-budget-exhausted-path`](#generation-budget-exhausted-path) · [`generation-budget-exhausted-phase`](#generation-budget-exhausted-phase) · [`generation-budget-exhausted-rejections`](#generation-budget-exhausted-rejections) · [`generator-for`](#generator-for) · [`judge-contract-result`](#judge-contract-result) · [`list-function-specs`](#list-function-specs) · [`list-generators`](#list-generators) · [`list-properties`](#list-properties) · [`list-requirement-targets`](#list-requirement-targets) · [`list-specs`](#list-specs) · [`make-counterexample-artifact`](#make-counterexample-artifact) · [`make-hash-table-registry`](#make-hash-table-registry) · [`make-trial-observation`](#make-trial-observation) · [`normalize-spec-form`](#normalize-spec-form) · [`observation-failure-p`](#observation-failure-p) · [`properties-for`](#properties-for) · [`properties-with-tag`](#properties-with-tag) · [`property-data`](#property-data) · [`property-result-explanation`](#property-result-explanation) · [`property-result-failure-reason`](#property-result-failure-reason) · [`property-result-failure-signature`](#property-result-failure-signature) · [`recheck-counterexample`](#recheck-counterexample) · [`register-function-spec`](#register-function-spec) · [`register-generator`](#register-generator) · [`register-hash-table-state-observer`](#register-hash-table-state-observer) · [`register-law`](#register-law) · [`register-law-set`](#register-law-set) · [`register-property`](#register-property) · [`register-requirements`](#register-requirements) · [`register-spec`](#register-spec) · [`register-state-observer`](#register-state-observer) · [`replay-property`](#replay-property) · [`requirements-data`](#requirements-data) · [`result-data`](#result-data) · [`run-properties`](#run-properties) · [`run-property`](#run-property) · [`sample`](#sample) · [`schema-info`](#schema-info) · [`semantic-data`](#semantic-data) · [`serialize-counterexample-artifact`](#serialize-counterexample-artifact) · [`source-location-file`](#source-location-file) · [`source-location-package`](#source-location-package) · [`spec-data`](#spec-data) · [`state-post-error-data`](#state-post-error-data) · [`tagged-union-branch`](#tagged-union-branch) · [`trial-observation-arguments`](#trial-observation-arguments) · [`trial-observation-arguments-mutated-p`](#trial-observation-arguments-mutated-p) · [`trial-observation-case`](#trial-observation-case) · [`trial-observation-condition`](#trial-observation-condition) · [`trial-observation-condition-report`](#trial-observation-condition-report) · [`trial-observation-explanation`](#trial-observation-explanation) · [`trial-observation-outcome`](#trial-observation-outcome) · [`trial-observation-reason`](#trial-observation-reason) · [`trial-observation-signature`](#trial-observation-signature) · [`trial-observation-state`](#trial-observation-state) · [`trial-observation-status`](#trial-observation-status) · [`trial-observation-value`](#trial-observation-value) · [`validate`](#validate) · [`validp`](#validp)
+**Functions**: [`assess-evidence`](#assess-evidence) · [`assess-requirements`](#assess-requirements) · [`call-check-data`](#call-check-data) · [`call-check-result-failure-phase`](#call-check-result-failure-phase) · [`call-check-result-status`](#call-check-result-status) · [`capture-error-data`](#capture-error-data) · [`case-selection-error-data`](#case-selection-error-data) · [`check-call`](#check-call) · [`check-contracts`](#check-contracts) · [`check-deadline`](#check-deadline) · [`check-fixture`](#check-fixture) · [`check-function`](#check-function) · [`check-function-with-examples`](#check-function-with-examples) · [`check-requirements`](#check-requirements) · [`check-state-machine`](#check-state-machine) · [`clear-registry`](#clear-registry) · [`compile-explainer`](#compile-explainer) · [`compile-validator`](#compile-validator) · [`counterexample-artifact-data`](#counterexample-artifact-data) · [`coverage-schema`](#coverage-schema) · [`current-generator-backend`](#current-generator-backend) · [`definition-digest`](#definition-digest) · [`definition-metadata`](#definition-metadata) · [`describe-function`](#describe-function) · [`describe-property`](#describe-property) · [`describe-requirements`](#describe-requirements) · [`describe-spec`](#describe-spec) · [`deserialize-counterexample-artifact`](#deserialize-counterexample-artifact) · [`evidence-summary`](#evidence-summary) · [`explain`](#explain) · [`explain-data`](#explain-data) · [`failure-identities-match-p`](#failure-identities-match-p) · [`find-function-spec`](#find-function-spec) · [`find-generator`](#find-generator) · [`find-property`](#find-property) · [`find-spec`](#find-spec) · [`fixture-check-data`](#fixture-check-data) · [`format-check-summary`](#format-check-summary) · [`function-check-result-function`](#function-check-result-function) · [`function-spec-argument-schema`](#function-spec-argument-schema) · [`function-spec-data`](#function-spec-data) · [`generation-budget-exhausted-attempts`](#generation-budget-exhausted-attempts) · [`generation-budget-exhausted-budget`](#generation-budget-exhausted-budget) · [`generation-budget-exhausted-path`](#generation-budget-exhausted-path) · [`generation-budget-exhausted-phase`](#generation-budget-exhausted-phase) · [`generation-budget-exhausted-rejections`](#generation-budget-exhausted-rejections) · [`generator-for`](#generator-for) · [`judge-contract-result`](#judge-contract-result) · [`list-function-specs`](#list-function-specs) · [`list-generators`](#list-generators) · [`list-properties`](#list-properties) · [`list-requirement-targets`](#list-requirement-targets) · [`list-specs`](#list-specs) · [`make-counterexample-artifact`](#make-counterexample-artifact) · [`make-hash-table-registry`](#make-hash-table-registry) · [`make-trial-observation`](#make-trial-observation) · [`normalize-spec-form`](#normalize-spec-form) · [`observation-failure-p`](#observation-failure-p) · [`properties-for`](#properties-for) · [`properties-with-tag`](#properties-with-tag) · [`property-data`](#property-data) · [`property-result-explanation`](#property-result-explanation) · [`property-result-failure-reason`](#property-result-failure-reason) · [`property-result-failure-signature`](#property-result-failure-signature) · [`recheck-counterexample`](#recheck-counterexample) · [`register-function-spec`](#register-function-spec) · [`register-generator`](#register-generator) · [`register-hash-table-state-observer`](#register-hash-table-state-observer) · [`register-law`](#register-law) · [`register-law-set`](#register-law-set) · [`register-property`](#register-property) · [`register-requirements`](#register-requirements) · [`register-spec`](#register-spec) · [`register-state-observer`](#register-state-observer) · [`replay-property`](#replay-property) · [`requirements-data`](#requirements-data) · [`result-data`](#result-data) · [`run-properties`](#run-properties) · [`run-property`](#run-property) · [`sample`](#sample) · [`schema-info`](#schema-info) · [`semantic-data`](#semantic-data) · [`serialize-counterexample-artifact`](#serialize-counterexample-artifact) · [`source-location-file`](#source-location-file) · [`source-location-package`](#source-location-package) · [`spec-data`](#spec-data) · [`state-post-error-data`](#state-post-error-data) · [`tagged-union-branch`](#tagged-union-branch) · [`trial-observation-arguments`](#trial-observation-arguments) · [`trial-observation-arguments-mutated-p`](#trial-observation-arguments-mutated-p) · [`trial-observation-case`](#trial-observation-case) · [`trial-observation-condition`](#trial-observation-condition) · [`trial-observation-condition-report`](#trial-observation-condition-report) · [`trial-observation-explanation`](#trial-observation-explanation) · [`trial-observation-outcome`](#trial-observation-outcome) · [`trial-observation-reason`](#trial-observation-reason) · [`trial-observation-signature`](#trial-observation-signature) · [`trial-observation-state`](#trial-observation-state) · [`trial-observation-status`](#trial-observation-status) · [`trial-observation-value`](#trial-observation-value) · [`validate`](#validate) · [`validp`](#validp)
 
 **Generic functions**: [`backend-capabilities`](#backend-capabilities) · [`backend-default-trials`](#backend-default-trials) · [`compile-generator`](#compile-generator) · [`coverage-data`](#coverage-data) · [`definition-description`](#definition-description) · [`definition-validation-slots`](#definition-validation-slots) · [`evaluate-trial`](#evaluate-trial) · [`function-check-result-budget`](#function-check-result-budget) · [`generate-value`](#generate-value) · [`invalid-coverage-options-reason`](#invalid-coverage-options-reason) · [`invalid-evidence-policy-reason`](#invalid-evidence-policy-reason) · [`observe-trial`](#observe-trial) · [`property-argument-schema`](#property-argument-schema) · [`property-call-arguments-p`](#property-call-arguments-p) · [`property-named-arguments`](#property-named-arguments) · [`property-result-entity-kind`](#property-result-entity-kind) · [`registry-clear`](#registry-clear) · [`registry-find-function-spec`](#registry-find-function-spec) · [`registry-find-generator`](#registry-find-generator) · [`registry-find-property`](#registry-find-property) · [`registry-find-spec`](#registry-find-spec) · [`registry-list-function-specs`](#registry-list-function-specs) · [`registry-list-generators`](#registry-list-generators) · [`registry-list-properties`](#registry-list-properties) · [`registry-list-specs`](#registry-list-specs) · [`registry-properties-for`](#registry-properties-for) · [`registry-properties-with-tag`](#registry-properties-with-tag) · [`registry-register-function-spec`](#registry-register-function-spec) · [`registry-register-generator`](#registry-register-generator) · [`registry-register-property`](#registry-register-property) · [`registry-register-spec`](#registry-register-spec) · [`run-generated-test`](#run-generated-test) · [`spec-children`](#spec-children) · [`spec-kind`](#spec-kind) · [`unsupported-coverage-operation-reason`](#unsupported-coverage-operation-reason) · [`validate-definition`](#validate-definition)
 
@@ -635,30 +635,91 @@ Other objects, including custom-generator dependencies, signal TYPE-ERROR.
 CAPABILITIES, when supplied, replaces the backend probe; execution uses this
 to avoid compiling a disposable generator before constructing the actual one.
 
+<a name="describe-function"></a>
+### describe-function
+
+*Function* · `(name &key (stream *standard-output*) (registry *registry*) (detail :summary) results policy evidence)`
+
+Print what REGISTRY declares about the function NAME to STREAM.
+
+```text
+NAME is the function, not a contract designator: the view gathers its function
+contract, the properties registered :ABOUT it and its law requirements.  When no
+contract is registered the view says so and still shows the rest, so a missing
+contract is visible rather than an error.
+
+DETAIL selects one layer:
+  :SUMMARY       arguments, preconditions, captures, cases, returns,
+                 postconditions, state constraints, related properties and the
+                 binding status of each required law (the default)
+  :FULL          the summary plus normalized IR, dependencies and identity
+  :VERIFICATION  argument generators, fixture, trial source, capabilities,
+                 property trial tables and the evidence policy
+  :EVIDENCE      the supplied RESULTS (saved CHECK-FUNCTION, CHECK-CALL,
+                 CHECK-FIXTURE or RUN-PROPERTY results), assessed against
+                 POLICY when given, and the requirement obligations assessed
+                 against EVIDENCE, the :EVIDENCE list of CHECK-REQUIREMENTS
+A definition without a supplied result, and an obligation without supplied
+evidence, are reported as unverified.  RESULTS, POLICY and EVIDENCE are refused
+with any other DETAIL.  STREAM may be T.  Returns NIL.
+
+Nothing is run: the view projects FUNCTION-SPEC-DATA, PROPERTY-DATA,
+REQUIREMENTS-DATA, ASSESS-REQUIREMENTS and EVIDENCE-SUMMARY, and compares each
+result's saved definition digest with the current one.
+```
+
 <a name="describe-property"></a>
 ### describe-property
 
-*Function* · `(property-designator &optional (stream *standard-output*))`
+*Function* · `(name &key (stream *standard-output*) (registry *registry*) (detail :summary) results policy)`
 
-Print a human readable rendering of (PROPERTY-DATA PROPERTY-DESIGNATOR) to
-STREAM.  Returns NIL.
+Print a human-readable view of the property registered under NAME to STREAM.
 
 ```text
-Not implemented yet.
+DETAIL is :SUMMARY (documentation, targets, arguments, body and the requirement
+obligations bound to the property), :FULL (adding normalized IR, dependencies and
+declaration identity), :VERIFICATION (trial table, generators and capabilities)
+or :EVIDENCE.  :EVIDENCE shows RESULTS, a list of saved RUN-PROPERTY results,
+and applies POLICY, a version-one evidence policy, when one is given; a property
+without a supplied result is reported as unverified.  RESULTS and POLICY are
+refused with any other DETAIL.  STREAM may be T.  Returns NIL.
+
+This is a projection of PROPERTY-DATA and EVIDENCE-SUMMARY: it signals
+UNKNOWN-PROPERTY for an unregistered NAME and never runs the property.
+```
+
+<a name="describe-requirements"></a>
+### describe-requirements
+
+*Function* · `(target &key (stream *standard-output*) (registry *registry*) (evidence nil evidence-p))`
+
+Print TARGET's law requirements to STREAM.
+
+```text
+Without EVIDENCE the view projects REQUIREMENTS-DATA: the law sets, the evidence
+policy, each obligation with its binding status, and any diagnostics.  A binding
+status says whether an executable definition is bound, never whether it was
+checked.  With EVIDENCE, a list of CHECK-REQUIREMENTS evidence records (possibly
+empty), it projects ASSESS-REQUIREMENTS instead: each obligation shows its
+assessed status and the report its verdict.  STREAM may be T.  Returns NIL.
 ```
 
 <a name="describe-spec"></a>
 ### describe-spec
 
-*Function* · `(spec-designator &optional (stream *standard-output*))`
+*Function* · `(name &key (stream *standard-output*) (registry *registry*) (detail :summary))`
 
-Print a human readable rendering of (SPEC-DATA SPEC-DESIGNATOR) to STREAM.
+Print a human-readable view of the spec registered under NAME to STREAM.
 
 ```text
-Returns NIL.  This is a projection of SPEC-DATA and must not report anything
-SPEC-DATA does not already carry.
+DETAIL :SUMMARY (the default) shows the spec's kind, source form and generator;
+:FULL adds the normalized IR tree, the definitions it names and its declaration
+identity.  A spec has no execution evidence of its own, so no other detail is
+accepted.  STREAM may be T for *STANDARD-OUTPUT*.  Returns NIL.
 
-Not implemented yet.
+This is a projection of SPEC-DATA: it signals UNKNOWN-SPEC for an unregistered
+NAME, as SPEC-DATA does, and runs no predicate.  Forms print relative to NAME's
+home package with fixed printer settings, so the text is deterministic.
 ```
 
 <a name="deserialize-counterexample-artifact"></a>
