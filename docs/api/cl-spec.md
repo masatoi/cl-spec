@@ -135,6 +135,10 @@ sees the parameters. :POST sees them and RESULT, the primary returned value.
 :POST-VALUES is exclusive with :POST and requires one unique name per fixed return.
 It binds the returned values and keeps RESULT as the primary value. Missing values
 bind to NIL if a consumer runs the post predicate without return validation.
+A FORM in :PRE, :POST, :POST-VALUES or :STATE-POST may be written as a named
+condition, ((NAME) FORM) or ((NAME DOCUMENTATION) FORM), NAME a keyword unique in
+its clause; the name labels the form and changes neither its evaluation nor the
+failure identity.
 
 :SIGNALS requires an error escaping the target to satisfy SPEC. Normal return
 fails; :SIGNALS cannot coexist with :RETURNS or :POST. Warnings and non-error
@@ -888,13 +892,15 @@ Return a plist describing the contract registered for FUNCTION-SPEC-DESIGNATOR.
    [:capture ((:name <symbol> :form <form>) ...)]
    [:state-post (<form> ...)]
    [:modifies ((<observer> <key-form> ...) ...)]
+   [:condition-names (<clause> (<entry-or-nil> ...) ...)]
    [:case-selection :exclusive
     :cases ((:name <keyword> :documentation <string-or-nil> :when <form>
              :outcome :returns-or-:signals
              :returns <spec-data plist or NIL> :signals <spec-data plist or NIL>
              :postconditions (<form> ...)
              [:state-post (<form> ...)]
-             [:post-value-variables (<symbol> ...)]) ...)])
+             [:post-value-variables (<symbol> ...)]
+             [:condition-names (<clause> (<entry-or-nil> ...) ...)]) ...)])
 
 A case-carrying contract adds :CASE-SELECTION and its ordered :CASES.  A case-less
 contract omits both keys, so its projection is exactly what it was.  Case guards
@@ -922,6 +928,13 @@ The root additionally carries :SCHEMA-VERSION, :RECORD-KIND, :ENTITY-KIND,
 Argument, return, signals and argument-schema nodes are plain IR projections.
 Fixed return declarations use :KIND :VALUES with ordered children. Explicit
 :POST-VALUES adds :POST-VALUE-VARIABLES; ordinary :POST omits that key.
+
+:CONDITION-NAMES appears only when a :PRE, :POST or :STATE-POST form was written
+as a named condition.  It maps each such clause (:PRE, :POST or :STATE-POST) to
+a list aligned with that clause's forms, in which an entry is NIL for an
+unnamed form or (:NAME KEYWORD [:DOCUMENTATION STRING]).  The forms under
+:PRECONDITIONS, :POSTCONDITIONS and :STATE-POST stay the bare forms that run,
+so a contract without names projects exactly as before.
 
 The plist is a fresh copy: changing it or its forms does not change the
 registered contract, whose compiled functions could not follow the change.
