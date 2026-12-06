@@ -59,7 +59,8 @@
 (defun evidence-footer ()
   "Return the line a non-evidence view ends with."
   (outline-line
-   (as-absent "Evidence is not shown in this view; use :detail :evidence with :results or :evidence.")))
+   (as-absent (concatenate 'string "Evidence is not shown in this view; use :detail :evidence"
+                           " with :results or :evidence."))))
 
 (defun node-attributes (node)
   "Return NODE's type-specific attributes as a plist."
@@ -179,7 +180,9 @@ generator its spec declares."
        (outline-field "keywords"
                       (if (getf schema :allow-other-keys)
                           "&key &allow-other-keys: any other keyword is accepted"
-                          "&key: only the keywords listed are accepted")))
+                          (concatenate 'string
+                                       "&key: only the keywords listed are accepted, unless the"
+                                       " call's first :allow-other-keys argument is true"))))
      (unless (or arguments (getf schema :key-arguments))
        (outline-line (as-absent "none: the call takes no argument"))))))
 
@@ -309,10 +312,13 @@ into the argument list, so the recipe spec is the input distribution."
   "Return the sections saying how a function contract's DATA is checked.
 
 Inputs reach the target by one of three routes, and the sections name the one
-the runner takes: per-argument generators from the argument specs, a declared
-:ARGS-GENERATOR drawing whole argument lists, or a :FIXTURE whose recipe is
-generated and whose :SETUP builds the argument list, which is then checked
-against the argument specs rather than drawn from them."
+the runner takes: generation from the argument specs, a declared :ARGS-GENERATOR
+drawing whole argument lists, or a :FIXTURE whose recipe is generated and whose
+:SETUP builds the argument list, which is then checked against the argument
+specs rather than drawn from them.  Generation from the argument specs draws
+each argument from its own spec's generator, except that &REST and &KEY share
+one tail: that tail is drawn once for the call and the whole call is checked,
+so no per-argument generator is named for such a contract."
   (let ((fixture (getf data :fixture))
         (generator (getf data :argument-generator)))
     (list
@@ -322,19 +328,37 @@ against the argument specs rather than drawn from them."
                    "Arguments (:args; built by :setup, then checked against these specs)"
                    data)
                   (outline-line
-                   (as-absent "Arguments are not generated from these specs; a setup result that violates them is a :fixture-arguments-error."))))
+                   (as-absent (concatenate 'string
+                                           "Arguments are not generated from these specs; a"
+                                           " setup result that violates them is a"
+                                           " :fixture-arguments-error.")))))
            (generator
             (list (outline-section "Argument generator (:args-generator)"
                                    (outline-line (as-name generator)))
                   (arguments-section
                    "Arguments (:args; drawn whole by the argument generator, then checked)"
                    data)))
+           ((and (find :rest (getf data :arguments) :key (lambda (argument)
+                                                            (getf argument :kind)))
+                 (getf (getf data :argument-schema) :key-arguments))
+            ;; &rest and &key read one tail, so the tail is drawn once for the
+            ;; whole call; which specs fill it is the backend's choice.
+            (list (arguments-section
+                   "Arguments (:args; the call is drawn from the whole argument schema)" data)
+                  (outline-line
+                   (as-absent (concatenate 'string
+                                           "&rest and &key share one tail, drawn once for the"
+                                           " call; the whole call is checked against these"
+                                           " specs.")))))
            (t
             (arguments-section "Arguments (:args; each drawn from its spec's generator)" data
                                :generators t)))
      (outline-section "Trials"
                       (outline-line
-                       (as-absent "not part of the contract; supplied at run time (check-function :trials, check-contracts :trials)")))
+                       (as-absent (concatenate 'string
+                                               "not part of the contract; supplied at run time"
+                                               " (check-function :trials,"
+                                               " check-contracts :trials)"))))
      (outline-section "Capabilities" (capabilities-field data)))))
 
 (defun related-properties-section (name registry detail)

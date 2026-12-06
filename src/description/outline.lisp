@@ -31,6 +31,9 @@
 (defconstant +label-width-limit+ 24
   "The widest label that still sets the value column of its sibling fields.")
 
+(defconstant +unshared-print-limit+ 2000
+  "The most conses a form may print as before its shared structure keeps labels.")
+
 ;;; Construction
 
 (defun inline-list (title)
@@ -114,47 +117,48 @@ forge a line of the report."
   (let ((*package* (find-package '#:keyword)))
     (prin1-to-string symbol)))
 
-(defun cyclic-p (object)
-  "True when OBJECT reaches itself through the conses and vectors it holds.
+(defun prints-small-without-labels-p (object &optional (limit +unshared-print-limit+))
+  "True when OBJECT is acyclic and prints as at most LIMIT conses without labels.
 
-Each cons and vector is explored once, so shared but acyclic structure costs
-linear time.  A list's spine is walked iteratively, so a long list does not
-deepen the stack; while it is walked every cell on it stays open, since a later
-element that refers back to an earlier cell closes a cycle."
-  (let ((state (make-hash-table :test #'eq)))
-    (labels ((visit (node)
+Without *PRINT-CIRCLE* the printer writes a shared substructure once for every
+reference to it, so a form that is small in memory can print as a huge string.
+The size counted here is that printed size: each distinct cons or vector is
+walked once and its expanded size memoized, and the walk stops as soon as it
+meets a cycle, has visited LIMIT distinct conses and vectors, or the expanded
+size passes LIMIT.  Its stack depth is bounded by LIMIT too."
+  (let ((sizes (make-hash-table :test #'eq))
+        (visited 0))
+    (labels ((give-up () (return-from prints-small-without-labels-p nil))
+             (size (node)
                (cond
-                 ((consp node)
-                  (let ((spine nil))
-                    (loop while (consp node)
-                          do (case (gethash node state)
-                               (:open (return-from cyclic-p t))
-                               (:done (loop-finish)))
-                             (setf (gethash node state) :open)
-                             (push node spine)
-                             (visit (car node))
-                             (setf node (cdr node)))
-                    (unless (consp node) (visit node))
-                    (dolist (cell spine) (setf (gethash cell state) :done))))
-                 ((and (vectorp node) (not (stringp node)))
-                  (case (gethash node state)
-                    (:open (return-from cyclic-p t))
-                    (:done nil)
-                    (t (setf (gethash node state) :open)
-                       (loop for element across node do (visit element))
-                       (setf (gethash node state) :done)))))))
-      (visit object)
-      nil)))
+                 ((or (consp node) (and (vectorp node) (not (stringp node))))
+                  (multiple-value-bind (known present) (gethash node sizes)
+                    (cond
+                      ((eq known :open) (give-up))
+                      (present known)
+                      (t
+                       (when (> (incf visited) limit) (give-up))
+                       (setf (gethash node sizes) :open)
+                       (let ((total (if (consp node)
+                                        (+ 1 (size (car node)) (size (cdr node)))
+                                        (loop for element across node
+                                              sum (size element)))))
+                         (when (> total limit) (give-up))
+                         (setf (gethash node sizes) total))))))
+                 (t 0))))
+      (size object)
+      t)))
 
 (defun form-text (form column)
   "Print FORM to fit within the line from COLUMN.
 
-Circle labels are used only when FORM really contains a cycle.  A source form
-that merely shares a tail, as a macro expansion or a copy may, prints as it was
-written rather than with #N= labels a reader has to resolve."
+A source form that merely shares a tail, as a macro expansion or a copy may,
+prints as it was written rather than with #N= labels a reader has to resolve.
+Labels stay on when FORM contains a cycle, or when writing every shared
+reference out would print more than +UNSHARED-PRINT-LIMIT+ conses."
   (let* ((printed (abbreviate-for-print form))
          (*print-right-margin* (max 40 (- +line-width+ column)))
-         (*print-circle* (cyclic-p printed)))
+         (*print-circle* (not (prints-small-without-labels-p printed))))
     (prin1-to-string printed)))
 
 (defun inline-text (inline column)

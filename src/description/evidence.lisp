@@ -145,7 +145,9 @@ given, is applied to every result with ASSESS-EVIDENCE."
                                     for index from 1
                                     collect (result-section result index policy registry)))
                        (outline-line (as-form (first subject)) (as-name (second subject))
-                                     (as-absent "no result supplied with :results (unverified in this view)"))))
+                                     (as-absent (concatenate 'string
+                                                             "no result supplied with :results"
+                                                             " (unverified in this view)")))))
      (let ((others (count-if-not (lambda (entry) (member (car entry) subjects :test #'equal))
                                  by-subject)))
        (when (plusp others)

@@ -22,7 +22,8 @@
                 #:describe-requirements)
   (:import-from #:cl-spec/src/registry #:registry-revision)
   (:import-from #:cl-spec/src/description/outline
-                #:outline-line #:as-form #:render-outline-text #:call-with-description-printing)
+                #:outline-line #:as-form #:as-status #:render-outline-text
+                #:call-with-description-printing)
   (:import-from #:cl-spec/src/backends/check-it))
 
 (in-package #:cl-spec/tests/describe-test)
@@ -69,8 +70,21 @@
   "Increment the integer in CELL and return it."
   (incf (car cell)))
 
+(defun keyed (&key limit)
+  "Return LIMIT."
+  limit)
+
+(defun tail-and-keys (&rest more &key limit &allow-other-keys)
+  "Return MORE; LIMIT is read from the same tail."
+  (declare (ignore limit))
+  more)
+
 (defun register-review-definitions ()
   "Register the definitions behind the PR #236 review regressions in *REGISTRY*."
+  (defspec-function keyed (:args &key ((:limit limit) (or null integer))) (:returns t))
+  (defspec-function tail-and-keys
+    (:args &rest (more (list-of t)) &key ((:limit limit) (or null integer)))
+    (:returns list))
   (defspec price money)
   (defspec-function small-only
     (:args (amount (range integer 1 50)))
@@ -556,6 +570,13 @@ the tests describe."
      (find-package '#:cl-spec/tests/describe-test)
      (lambda () (render-outline-text (outline-line (as-form form)) stream)))))
 
+(defun rendered-form-line (inline)
+  "Return the text the outline renderer prints for INLINE on its own line."
+  (with-output-to-string (stream)
+    (call-with-description-printing
+     (find-package '#:cl-spec/tests/describe-test)
+     (lambda () (render-outline-text (outline-line inline) stream)))))
+
 (deftest forms-use-circle-labels-only-for-cycles
   (testing "a shared tail prints as written"
     (let* ((tail (list 'amount))
@@ -566,3 +587,58 @@ the tests describe."
     (let ((cycle (list 'a 'b)))
       (setf (cdr (last cycle)) cycle)
       (ok (contains-p (rendered-form cycle) "#1=")))))
+
+;;; Second review regressions (PR #236).
+
+(deftest heavily-shared-forms-print-in-bounded-space
+  (let ((form (list 'leaf)))
+    (loop repeat 40 do (setf form (list 'node form form)))
+    (let ((text (rendered-form form)))
+      (ok (< (length text) 20000))
+      (ok (contains-p text "#1=")))))
+
+(deftest keyword-acceptance-names-the-call-side-override
+  ;; mallet:suppress needless-let* -- later bindings read the *REGISTRY* bound first
+  (let* ((*registry* (make-describe-registry))
+         (line (line-with (describe-text #'describe-function 'keyed) "keywords")))
+    (ok (contains-p line "only the keywords listed"))
+    (ok (contains-p line ":allow-other-keys argument is true"))))
+
+(deftest rest-and-key-calls-are-drawn-from-the-whole-schema
+  (let ((*registry* (make-describe-registry)))
+    (let ((text (describe-text #'describe-function 'tail-and-keys :detail :verification)))
+      (ok (line-with text "drawn from the whole argument schema"))
+      (ok (not (contains-p text "each drawn from its spec's generator")))
+      (ok (not (line-with text "more" "generator"))))
+    (testing "a contract without &rest keeps the per-argument route"
+      (ok (line-with (describe-text #'describe-function 'keyed :detail :verification)
+                     "each drawn from its spec's generator")))))
+
+(deftest evidence-for-a-removed-declaration-is-counted
+  (let* ((evidence (let ((*registry* (make-describe-registry)))
+                     (getf (check-requirements 'debit :seeds '(7)) :evidence)))
+         (*registry* (make-hash-table-registry))
+         (with (describe-text #'describe-requirements 'debit :evidence evidence))
+         (without (describe-text #'describe-requirements 'debit :evidence nil)))
+    (ok (line-with with ":not-required"))
+    (ok (line-with with "unused evidence"
+                   (format nil "~D record" (length evidence))))
+    (ok (not (string= with without)))
+    (ok (not (contains-p without "unused evidence")))))
+
+(deftest evidence-unknown-does-not-claim-an-identity-mismatch
+  (let ((text (rendered-form-line (as-status :obligation :evidence-unknown))))
+    (ok (not (contains-p text "cannot be matched")))
+    (ok (contains-p text "identity"))
+    (ok (contains-p text "assessment"))))
+
+(deftest seeds-print-in-decimal-whatever-the-callers-base
+  ;; CHECK-REQUIREMENTS saves seeds as decimal text, so the caller's base never
+  ;; reaches them; this pins that the heading keeps them that way.
+  (let* ((*registry* (make-describe-registry))
+         (evidence (getf (check-requirements 'debit :seeds '(16)) :evidence))
+         (text (let ((*print-base* 16) (*print-radix* t))
+                 (describe-text #'describe-requirements 'debit :evidence evidence))))
+    (ok (line-with text "evidence record, seed 16"))
+    (ok (not (line-with text "seed 10")))
+    (ok (not (line-with text "seed #x")))))

@@ -47,7 +47,9 @@ judged against it and, with DETAIL :FULL, its provenance and identity."
              (outline-field "definition digest"
                             (cond ((getf row :definition-digest))
                                   ((eq :bound (getf row :binding-status))
-                                   (as-absent "unavailable for the bound definition (see digest omissions)"))
+                                   (as-absent (concatenate 'string
+                                                           "unavailable for the bound definition"
+                                                           " (see digest omissions)")))
                                   (t (as-absent "none (no bound definition)"))))
              (when (getf row :digest-omissions)
                (outline-field "digest omissions" (as-form (getf row :digest-omissions))))))
@@ -58,7 +60,9 @@ judged against it and, with DETAIL :FULL, its provenance and identity."
   (loop for judgement in (getf row :evidence)
         for saved = (getf judgement :saved)
         collect (outline-section
-                 (format nil "evidence record, seed ~A" (getf saved :seed))
+                 ;; CHECK-REQUIREMENTS saves the seed as decimal text; ~D also
+                 ;; keeps an integer seed decimal whatever the caller's base.
+                 (format nil "evidence record, seed ~D" (getf saved :seed))
                  (outline-field "judgement" (as-status :obligation (getf judgement :verdict)))
                  (outline-field "freshness" (as-status :freshness (getf judgement :freshness)))
                  (outline-field "execution" (as-status :execution
@@ -71,7 +75,21 @@ judged against it and, with DETAIL :FULL, its provenance and identity."
                                          (as-absent "the record carries no evidence summary"))
                                         ((eq :no-applicable-requirements
                                              (getf assessment :reason))
-                                         (as-absent "no requirement of the declared policy applies"))))))))
+                                         (as-absent
+                                          "no requirement of the declared policy applies"))))))))
+
+(defun unused-evidence-field (report)
+  "Return the field counting REPORT's saved records that match no current obligation.
+
+A record outlives its obligation when the law, its scope or the whole
+declaration was removed, so the field is shown whether or not the target still
+declares requirements; without it, removing a declaration would read the same
+as never having checked it."
+  (let ((unused (getf report :unused-evidence)))
+    (when unused
+      (outline-field "unused evidence"
+                     (format nil "~D record~:P for obligations that no longer exist"
+                             (length unused))))))
 
 (defun requirements-section (target registry detail &key assessed evidence)
   "Return the Required laws section for TARGET.
@@ -91,7 +109,9 @@ each obligation's provenance and identity."
                     "Required laws (assessed against the supplied evidence; nothing was run)"
                     "Required laws")))
     (if (eq :not-required (getf report :status))
-        (outline-section title (outline-field "status" (as-status :requirement :not-required)))
+        (outline-section title
+                         (outline-field "status" (as-status :requirement :not-required))
+                         (unused-evidence-field report))
         (outline-section
          title
          (outline-field "status" (as-status :requirement :required))
@@ -103,10 +123,7 @@ each obligation's provenance and identity."
          (when assessed
            (outline-field "runtime freshness" (as-form :unknown)
                           (as-absent "implementation bodies and external state are not tracked")))
-         (when (getf report :unused-evidence)
-           (outline-field "unused evidence"
-                          (format nil "~D record~:P for obligations that no longer exist"
-                                  (length (getf report :unused-evidence)))))
+         (unused-evidence-field report)
          (outline-section "Obligations"
                           (if rows
                               (loop for row in rows
@@ -121,7 +138,8 @@ each obligation's provenance and identity."
                                (as-absent
                                 (if (find :unknown-law-set (getf report :diagnostics)
                                           :key (lambda (diagnostic) (getf diagnostic :kind)))
-                                    "no obligation was resolved; a declared law set is unknown (see Diagnostics)"
+                                    (concatenate 'string "no obligation was resolved; a declared"
+                                                 " law set is unknown (see Diagnostics)")
                                     "the declared law sets impose no obligation")))))
          (when (getf report :diagnostics)
            (outline-section "Diagnostics"

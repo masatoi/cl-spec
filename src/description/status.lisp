@@ -28,7 +28,8 @@
      (:satisfied . "a current run met the evidence policy (finite evidence, not a proof)")
      (:insufficient-evidence . "the supplied runs fall short of the evidence policy")
      (:stale-evidence . "the evidence predates a change to the declaration")
-     (:evidence-unknown . "the evidence cannot be matched to the current declaration")
+     (:evidence-unknown
+      . "no judgement: the identity could not be compared or the assessment is inconclusive")
      (:violation . "VIOLATION: a run found a counterexample")
      (:execution-error . "a run ended in an error, not in a verdict")
      (:missing-specification . "MISSING: no executable specification is bound")
