@@ -172,7 +172,7 @@ and a named postcondition the even results violate."
     (:returns integer)
     (:post ((:odd "The result is odd.") (oddp result)))))
 
-(defclass nc-opaque () ()
+(defclass |AccountRow| () ()
   (:documentation "An object a fixture record cannot freeze."))
 
 (defun nc-opaque-target (object)
@@ -450,20 +450,59 @@ holding 10 + START, and a named postcondition the even results violate."
         (let ((text (text 3 :setup)))
           (ok (field-line-p text "reason" ":fixture-setup-error"))
           (ok (field-line-p text "fixture error" ":setup simple-error setup failed"))
-          (ok (search "not made: the fixture failed before the call" text))
+          (ok (field-line-p text "target called" "no"))
+          (ok (not (search "call check" text)))
           (ok (field-line-p text "recipe" "3"))))
       (testing "a cleanup that failed after the call passed"
         (let ((text (text 3 :cleanup)))
           (ok (field-line-p text "reason" ":fixture-cleanup-error"))
           (ok (field-line-p text "fixture error" ":cleanup simple-error cleanup failed"))
-          (ok (field-line-p text "target call" ":passed"))
+          (ok (field-line-p text "target called" "yes"))
+          (ok (field-line-p text "call check" ":passed"))
           (ok (field-line-p text "setup arguments" "((13))"))))
       (testing "a cleanup that failed after the call broke a named condition"
         (let ((text (text 4 :cleanup)))
           (ok (field-line-p text "reason" ":fixture-cleanup-error"))
-          (ok (field-line-p text "target call" ":failed :postcondition"))
+          (ok (field-line-p text "target called" "yes"))
+          (ok (field-line-p text "call check" ":failed :postcondition"))
           (ok (search ":post form 0 :odd" text))
           (ok (field-line-p text "recipe" "4")))))))
+
+(deftest describe-function-distinguishes-target-entry-from-call-check
+  (dolist (phase '(:capture :case-selection))
+    (let ((*registry* (make-hash-table-registry)))
+      (defspec-function nc-fixture-target
+        (:args (value (list-of integer)))
+        (:fixture (:isolation :fresh) (:version 1) (:recipe (recipe integer))
+         (:setup (context) (declare (ignore context)) (list (list recipe)))
+         (:cleanup (context) (declare (ignore context recipe)) nil))
+        (:capture (before (if (eq phase :capture) (error "capture failed") (car value))))
+        (:cases (:only (:when (if (eq phase :case-selection) (error "guard failed") t))
+                       (:returns integer) (:state-post (= before (car value))))))
+      (dolist (result (list (check-fixture 'nc-fixture-target 3)
+                            (check-function 'nc-fixture-target :trials 1 :seed 1)))
+        (let ((text (describe-text 'nc-fixture-target :detail :evidence :results (list result))))
+          (ok (field-line-p text "target called" "no"))
+          (ok (field-line-p text "call check"
+                            (ecase phase
+                              (:capture ":error :contract-error phase :capture")
+                              (:case-selection ":error :contract-error phase :case-selection")))))))))
+
+(deftest describe-function-distinguishes-an-unrecorded-recipe-from-nil
+  (let ((*registry* (make-hash-table-registry)))
+    (define-faulty-fixture)
+    (flet ((text (recipe)
+             (describe-text 'nc-fixture-target :detail :evidence
+                            :results (list (check-fixture 'nc-fixture-target recipe)))))
+      (testing "a recipe the fixture could not copy"
+        (let ((text (text (make-hash-table))))
+          (ok (field-line-p text "reason" ":fixture-recipe-invalid"))
+          (ok (field-line-p text "recipe" "not recorded"))
+          (ok (not (field-line-p text "recipe" "nil")))))
+      (testing "a copied NIL recipe the schema refused"
+        (let ((text (text nil)))
+          (ok (field-line-p text "reason" ":fixture-recipe-invalid"))
+          (ok (field-line-p text "recipe" "nil")))))))
 
 (deftest describe-function-shows-the-run-error-beside-the-failure
   ;; The original recipe 10 fails the named :POST; the cleanup of the shrink
@@ -497,12 +536,12 @@ holding 10 + START, and a named postcondition the even results violate."
     (defspec-function nc-opaque-target
       (:args (object t))
       (:fixture (:isolation :fresh) (:version 1) (:recipe (n (range integer 0 3)))
-       (:setup (context) (declare (ignore context)) (list (make-instance 'nc-opaque)))
+       (:setup (context) (declare (ignore context)) (list (make-instance '|AccountRow|)))
        (:cleanup (context) (declare (ignore context)) nil))
       (:returns integer)
       (:post ((:odd) (oddp result))))
     (let ((text (describe-text 'nc-opaque-target :detail :evidence
                                :results (list (check-fixture 'nc-opaque-target 1)))))
       (ok (field-line-p text "setup arguments"
-                        "not shown: :unavailable :opaque-value, type nc-opaque")))))
+                        "not shown: :unavailable :opaque-value type |AccountRow|")))))
 

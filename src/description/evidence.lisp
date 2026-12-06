@@ -120,16 +120,18 @@ with another availability when the fact could not be kept."
   "Return the failure entry of one fixture recipe.
 
 REASON is the recipe's own reason, which a failing setup or cleanup sets.
-CALL-EVIDENCE is the record of the target call, whose facts are kept with their
-availability; it is NIL when no call was recorded."
+CALL-EVIDENCE is the contract evaluation record, which can precede target entry.
+Its facts are kept with their availability. It is NIL when no evaluation was recorded."
   (list :title title :reason reason :case case :condition-report condition-report
         :fixture-p t :recipe recipe
-        :target-called (getf lifecycle :target-called)
+        :recipe-availability (getf lifecycle :recipe-availability)
+        :target-called (getf lifecycle :target-called :not-recorded)
         :lifecycle-errors (getf lifecycle :errors)
         :arguments-record (getf call-evidence :arguments)
         :call (when call-evidence
                 (list :status (getf call-evidence :status)
                       :reason (getf call-evidence :reason)
+                      :failure-phase (getf call-evidence :failure-phase)
                       :case (getf call-evidence :case)
                       :explanation (collected (getf call-evidence :explanation))
                       :state (getf call-evidence :state)))))
@@ -223,26 +225,22 @@ digest was compared, never one looked up again by name."
   "Return the line showing the arguments ENTRY records, or why they are not shown."
   (if (getf entry :fixture-p)
       (let ((record (getf entry :arguments-record)))
-        (outline-field
-         "setup arguments"
-         (case (getf record :availability)
-           (:collected (as-form (getf record :value)))
-           ((nil) (as-absent "not recorded"))
-           (t (as-absent (format nil "not shown: ~(~S~) ~(~S~), type ~(~S~)"
-                                 (getf record :availability) (getf record :reason)
-                                 (getf record :type)))))))
+        (case (getf record :availability)
+          (:collected (outline-field "setup arguments" (as-form (getf record :value))))
+          ((nil) (outline-field "setup arguments" (as-absent "not recorded")))
+          (t (outline-field "setup arguments" (as-absent "not shown:")
+                            (as-form (getf record :availability))
+                            (as-form (getf record :reason))
+                            "type" (as-form (getf record :type))))))
       (outline-field "arguments" (as-form (getf entry :arguments)))))
 
-(defun target-call-field (entry)
-  "Return the line saying what became of the target call in a fixture ENTRY."
-  (let ((call (getf entry :call)))
-    (outline-field
-     "target call"
-     (cond (call (as-form (getf call :status)))
-           ((null (getf entry :target-called))
-            (as-absent "not made: the fixture failed before the call"))
-           (t (as-absent "not recorded")))
-     (when (getf call :reason) (as-form (getf call :reason))))))
+(defun target-called-field (entry)
+  "Report whether the fixture ENTRY records entry into the target function."
+  (outline-field "target called"
+                 (ecase (getf entry :target-called)
+                   ((t) "yes")
+                   ((nil) "no")
+                   (:not-recorded (as-absent "not recorded")))))
 
 (defun entry-section (entry match definition)
   "Return the section for one failure ENTRY.
@@ -265,7 +263,13 @@ guessed."
                                  (as-form (getf error :condition-type))
                                  (or (getf error :condition-report) "")))
                 (getf entry :lifecycle-errors))
-        (target-call-field entry)))
+        (target-called-field entry)
+        (when call
+          (let ((reason (getf call :reason))
+                (phase (getf call :failure-phase)))
+            (outline-field "call check" (as-form (getf call :status))
+                           (and reason (as-form reason))
+                           (and phase "phase") (and phase (as-form phase)))))))
      (when (and (not (getf entry :fixture-p)) (getf entry :condition-report))
        (outline-field "condition" (getf entry :condition-report)))
      (let ((case (or (getf entry :case) (getf call :case))))
@@ -283,7 +287,10 @@ guessed."
             (when (getf name :documentation)
               (outline-field "condition doc" (getf name :documentation)))))))
      (when (getf entry :fixture-p)
-       (outline-field "recipe" (as-form (getf entry :recipe))))
+       (outline-field "recipe"
+                      (if (eq :unavailable (getf entry :recipe-availability))
+                          (as-absent "not recorded")
+                          (as-form (getf entry :recipe)))))
      (arguments-field entry))))
 
 (defun failure-section (result match definition)

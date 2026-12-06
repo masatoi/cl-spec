@@ -140,6 +140,9 @@ This core operation does not load a generator backend. The result has
 `:schema-version 2`, `:record-kind :fixture-check`,
 `:input-kind :fixture-recipe`, `:recipe`, `:status`, `:reason`,
 `:lifecycle` and the inner contract's `:observation`.
+If the fixture cannot save a copy of the recipe, `:lifecycle` includes
+`:recipe-availability :unavailable`. This distinguishes an unrecorded recipe
+from a recorded `nil` recipe.
 
 The `:fixture-protocol` entry in `schema-info` publishes supported result and
 artifact versions, isolation modes and lifecycle states.
