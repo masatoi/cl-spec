@@ -67,9 +67,9 @@
              (not (null (member :captured-state (getf metadata :digest-exclusions)))))))))
 
 (defun cl-spec/specs/introspection:register-function-projection-property ()
-  "Register the law for projecting function cases and state declarations."
+  "Register the law for projecting function cases, state and condition names."
   (defproperty function-spec-projection-retains-declared-state ()
-    "FUNCTION-SPEC-DATA keeps declared cases, guards, capture and per-case state-post."
+    "FUNCTION-SPEC-DATA keeps cases, state clauses and aligned condition names."
     (:about cl-spec:function-spec-data)
     (:tags :cl-spec-self)
     (:trials (:smoke 1 :normal 2))
@@ -87,6 +87,7 @@
        (null (getf plain :state-post))
        (null (getf plain :cases))
        (null (getf plain :case-selection))
+       (eq :absent (getf plain :condition-names :absent))
        ;; Case names, order, guards and outcomes survive the projection.  The
        ;; expectations carry the fixture's own symbols, so EQUAL checks symbol
        ;; identity; a same-named symbol from another package is rejected.
@@ -100,10 +101,17 @@
        (equal (getf expected :admitted-postconditions)
               (getf (first declared) :postconditions))
        (null (getf (first declared) :state-post))
+       (equal (getf expected :admitted-condition-names)
+              (getf (first declared) :condition-names))
+       (eq :absent (getf (second declared) :condition-names :absent))
        ;; Capture names, order and source form survive, on the contract not the case.
        (equal (getf expected :state-capture) (getf state :capture))
        (null (getf state :state-post))
+       (equal (getf expected :state-preconditions) (getf state :preconditions))
+       (equal (getf expected :state-condition-names) (getf state :condition-names))
        ;; The case state-post stays attached to the case that declared it.
        (equal (getf expected :state-case-state-post)
               (getf (first declared-state) :state-post))
-       (null (getf (second declared-state) :state-post))))))
+       (null (getf (second declared-state) :state-post))
+       (equal (getf expected :state-case-condition-names)
+              (getf (first declared-state) :condition-names))))))

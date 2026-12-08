@@ -974,6 +974,36 @@ REPLACEMENT is a function of the original definition and the call's arguments."
                 (getf bad :failure) failure)
           (ok (not (validp spec bad))))))))
 
+(deftest function-projection-schema-validates-condition-names
+  (let ((*registry* (make-hash-table-registry)))
+    (register-specifications)
+    (let* ((fixtures (function-projection-fixtures))
+           (registry (getf fixtures :registry))
+           (spec (function-spec-return-spec (find-function-spec 'cl-spec:function-spec-data)))
+           (data (function-spec-data (getf fixtures :state) :registry registry)))
+      (ok (validp spec data))
+      (testing "named clauses need unique keyword names aligned with their forms"
+        (dolist (names '(nil
+                         (:pre ((:name "nonnegative") nil))
+                         (:pre (nil nil))
+                         (:pre ((:name :same) (:name :same)))
+                         (:pre ((:name :nonnegative)))
+                         (:post ((:name :no-postcondition)))))
+          (let ((bad (copy-list data)))
+            (setf (getf bad :condition-names) names)
+            (ok (not (validp spec bad))))))
+      (testing "per-case names follow the same invariants for their own clause keys"
+        (dolist (names '(nil
+                         (:state-post ((:name :input-unchanged :documentation 7)))
+                         (:state-post (nil))
+                         (:state-post ((:name :input-unchanged) nil))
+                         (:pre ((:name :nonnegative)))))
+          (let ((bad (copy-list data))
+                (case (copy-list (first (getf data :cases)))))
+            (setf (getf case :condition-names) names
+                  (getf bad :cases) (list case))
+            (ok (not (validp spec bad)))))))))
+
 (deftest result-description-requires-consistent-timeout-evidence
   (let ((*registry* (make-hash-table-registry)))
     (register-specifications)

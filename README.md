@@ -493,6 +493,8 @@ plain forms can be mixed. A name is unique within its clause; the same name may
 appear in another clause or another case. No Lisp form starts with a list such
 as `(:covered ...)`, so a plain form, including a call to a function defined on a
 keyword, is never read as a name.
+Writing a name without its keyword colon signals `invalid-function-spec-form`
+during macroexpansion.
 
 The name only labels the form. The forms run exactly as they would without names,
 in the same order and stopping at the first false one. A failure is still
@@ -514,6 +516,8 @@ form order, and is present only when something is named:
 `describe-function` shows each name with its form. With `:detail :evidence`, it
 shows the condition that failed by clause and position, and adds its name when
 the result was produced for the current declaration.
+For fixture-backed results, it shows saved condition messages from the target
+call or contract evaluation alongside any separate fixture lifecycle errors.
 
 Names and descriptions are part of the declaration digest, so changing either
 marks earlier evidence as stale. `defproperty` bodies do not take names.

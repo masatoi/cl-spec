@@ -225,7 +225,12 @@ form and NIL for each other one, or NIL when no form is named."
                       (list :name name :documentation (second head))
                       (list :name name))
                   table))
-          (progn (push element forms) (push nil table))))
+          (progn
+            (when (and (consp element) (consp (first element))
+                       (not (eq 'lambda (caar element))))
+              (function-spec-error clause "the condition name must be a keyword"))
+            (push element forms)
+            (push nil table))))
     (values (nreverse forms) (when seen (nreverse table)))))
 
 (defmacro named-clause-forms (clause elements key names)

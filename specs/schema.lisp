@@ -28,6 +28,24 @@ distinguishes an absent key from one whose value is NIL."
     (declare (ignore value))
     (not (null indicator))))
 
+(defun condition-names-projection-consistent-p (record)
+  "Check name presence, uniqueness and form alignment after the projection's shape checks."
+  (let ((tables (getf record :condition-names)))
+    (or (not (plist-key-present-p record :condition-names))
+        (and (consp tables)
+             (loop for (clause entries) on tables by #'cddr
+                   for forms-key = (ecase clause
+                                     (:pre :preconditions)
+                                     (:post :postconditions)
+                                     (:state-post :state-post))
+                   for forms = (getf record forms-key)
+                   for names = (loop for entry in entries
+                                     when entry collect (getf entry :name))
+                   always (and names
+                               (= (length entries) (length forms))
+                               (= (length names)
+                                  (length (remove-duplicates names :test #'eq)))))))))
+
 (defun diagnostic-type-data-p (value)
   "True for the ordinary-data domain of a capture record's :TYPE.
 
@@ -242,19 +260,41 @@ allowed."
   (defspec capture-declaration-data
     (plist (:required (:name symbol) (:form t))))
 
+  (defspec condition-name-data
+    (plist (:required (:name keyword))
+           (:optional (:documentation string))
+           (:closed t)))
+
+  (defspec condition-name-list-data
+    (list-of (nullable condition-name-data)))
+
+  (defspec condition-names-data
+    (plist (:optional (:pre condition-name-list-data)
+                      (:post condition-name-list-data)
+                      (:state-post condition-name-list-data))
+           (:closed t)))
+
+  (defspec case-condition-names-data
+    (plist (:optional (:post condition-name-list-data)
+                      (:state-post condition-name-list-data))
+           (:closed t)))
+
   (defspec function-case-description-data
-    (plist
-     (:required
-      (:name keyword)
-      (:documentation (nullable string))
-      (:when t)
-      (:outcome (member :returns :signals))
-      (:returns t)
-      (:signals t)
-      (:postconditions (list-of t)))
-     (:optional
-      (:post-value-variables (or (member :primary) (list-of symbol)))
-      (:state-post (list-of t)))))
+    (and
+     (plist
+      (:required
+       (:name keyword)
+       (:documentation (nullable string))
+       (:when t)
+       (:outcome (member :returns :signals))
+       (:returns t)
+       (:signals t)
+       (:postconditions (list-of t)))
+      (:optional
+       (:post-value-variables (or (member :primary) (list-of symbol)))
+       (:state-post (list-of t))
+       (:condition-names case-condition-names-data)))
+     (satisfies condition-names-projection-consistent-p)))
 
   (defspec capture-diagnostic-type-data
     (or symbol
@@ -332,9 +372,11 @@ allowed."
           (:optional
            (:capture (list-of capture-declaration-data))
            (:state-post (list-of t))
+           (:condition-names condition-names-data)
            (:case-selection (member :exclusive))
            (:cases (list-of function-case-description-data))
-           (:post-value-variables (or (member :primary) (list-of symbol)))))))
+           (:post-value-variables (or (member :primary) (list-of symbol)))))
+          (satisfies condition-names-projection-consistent-p)))
 
   (defspec property-description-data
     (and definition-envelope

@@ -112,17 +112,16 @@ with another availability when the fact could not be kept."
 (defun observation-entry (title observation)
   "Return the failure entry of a direct OBSERVATION, the call record itself."
   (list :title title :reason (getf observation :reason) :case (getf observation :case)
-        :condition-report (getf observation :condition-report)
         :arguments (getf observation :arguments)
         :call observation))
 
-(defun fixture-entry (title reason recipe lifecycle call-evidence case condition-report)
+(defun fixture-entry (title reason recipe lifecycle call-evidence case)
   "Return the failure entry of one fixture recipe.
 
 REASON is the recipe's own reason, which a failing setup or cleanup sets.
 CALL-EVIDENCE is the contract evaluation record, which can precede target entry.
 Its facts are kept with their availability. It is NIL when no evaluation was recorded."
-  (list :title title :reason reason :case case :condition-report condition-report
+  (list :title title :reason reason :case case
         :fixture-p t :recipe recipe
         :recipe-availability (getf lifecycle :recipe-availability)
         :target-called (getf lifecycle :target-called :not-recorded)
@@ -132,6 +131,7 @@ Its facts are kept with their availability. It is NIL when no evaluation was rec
                 (list :status (getf call-evidence :status)
                       :reason (getf call-evidence :reason)
                       :failure-phase (getf call-evidence :failure-phase)
+                       :condition-report (getf call-evidence :condition-report)
                       :case (getf call-evidence :case)
                       :explanation (collected (getf call-evidence :explanation))
                       :state (getf call-evidence :state)))))
@@ -142,7 +142,7 @@ Its facts are kept with their availability. It is NIL when no evaluation was rec
       ;; A fixture trial's arguments are the one-element list of its recipe.
       (fixture-entry title (getf trial :reason) (first (getf trial :arguments))
                      (getf trial :lifecycle) (getf trial :call-evidence)
-                     (getf trial :case) (getf trial :condition-report))
+                     (getf trial :case))
       (observation-entry title trial)))
 
 (defun recorded-failures (result)
@@ -184,7 +184,7 @@ fixture's setup or cleanup did.  Nothing here runs anything."
          (list (fixture-entry "failure (the one checked recipe)"
                               (getf data :reason) (getf data :recipe) (getf data :lifecycle)
                               (getf data :observation)
-                              (getf (getf data :observation) :case) nil)))))))
+                              (getf (getf data :observation) :case))))))))
 
 (defun failed-condition (failure)
   "Return (CLAUSE INDEX CASE) for the condition FAILURE records as not holding, or NIL.
@@ -270,8 +270,8 @@ guessed."
             (outline-field "call check" (as-form (getf call :status))
                            (and reason (as-form reason))
                            (and phase "phase") (and phase (as-form phase)))))))
-     (when (and (not (getf entry :fixture-p)) (getf entry :condition-report))
-       (outline-field "condition" (getf entry :condition-report)))
+     (when (getf call :condition-report)
+       (outline-field "condition" (getf call :condition-report)))
      (let ((case (or (getf entry :case) (getf call :case))))
        (when case (outline-field "case" (as-form case))))
      (when condition
