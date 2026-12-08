@@ -103,6 +103,12 @@
         :admitted-when '(>= n 0)
         :refused-when '(< n 0)
         :admitted-postconditions '((eq result n))
+        :admitted-condition-names '(:post ((:name :returned-input)))
+        :state-preconditions '((integerp n) (>= n 0))
+        :state-condition-names
+        '(:pre (nil (:name :nonnegative :documentation "The input is nonnegative.")))
+        :state-case-condition-names
+        '(:state-post ((:name :input-unchanged :documentation "The input is unchanged.")))
         :state-capture '((:name n-before :form n))
         :state-case-state-post '((= n n-before)))
   "Explicit expected projections, built here with the fixture's own symbols.
@@ -205,7 +211,7 @@ signals case, and one declares a capture binding and a per-case state-post."
         "The nonnegative branch."
         (:when (>= n 0))
         (:returns integer)
-        (:post (eq result n)))
+        (:post ((:returned-input) (eq result n))))
        (:refused
         "The negative branch."
         (:when (< n 0))
@@ -213,6 +219,8 @@ signals case, and one declares a capture binding and a per-case state-post."
     (defspec-function self-projection-state
       "A contract that captures state and checks it in the selected case."
       (:args (n integer))
+      (:pre (integerp n)
+            ((:nonnegative "The input is nonnegative.") (>= n 0)))
       (:capture (n-before n))
       (:cases
        (:admitted
@@ -220,7 +228,8 @@ signals case, and one declares a capture binding and a per-case state-post."
         (:when (>= n 0))
         (:returns integer)
         (:post (eq result n))
-        (:state-post (= n n-before)))))
+        (:state-post ((:input-unchanged "The input is unchanged.")
+                      (= n n-before))))))
     (list :registry cl-spec:*registry*
           :plain 'self-projection-plain
           :cases 'self-projection-cases

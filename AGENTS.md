@@ -54,9 +54,13 @@ rejections and exhaustion are reported. Exhausting the finite budget signals
 `generation-budget-exhausted` and is never a claim that the spec is
 unsatisfiable. Validation predicates and readers are contractually
 non-destructive — they must not modify their input or anything reachable from it
-— and cl-spec neither detects nor restores a violation. The `describe-*` printers
-remain stubs. The cl-mcp adapter lives
-in cl-mcp, not here.
+— and cl-spec neither detects nor restores a violation. Human-readable views
+(`describe-spec`, `describe-property`, `describe-function`,
+`describe-requirements`) render registered declarations and supplied evidence.
+A form in `:pre`, `:post`, `:post-values` or `:state-post` can be named with
+`((KEYWORD [DOCSTRING]) FORM)`. Its label appears in the `:condition-names`
+field of `function-spec-data`. Failure identity follows the form position.
+The cl-mcp adapter lives in cl-mcp.
 
 ## Project Structure & Module Organization
 

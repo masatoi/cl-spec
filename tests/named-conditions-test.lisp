@@ -12,8 +12,8 @@
   (:import-from #:cl-spec/main
                 #:*registry* #:make-hash-table-registry #:defspec-function
                 #:check-function #:result-data #:function-spec-data #:definition-digest
-                #:describe-function #:invalid-function-spec-form
-                #:check-call #:call-check-result-status #:check-fixture
+                #:describe-function #:invalid-function-spec-form #:invalid-function-spec-form-reason
+                #:check-call #:call-check-result-status #:check-fixture #:fixture-check-data
                 #:defgenerator #:defspec)
   (:import-from #:cl-spec/src/function-spec
                 #:resolve-function-spec)
@@ -149,10 +149,11 @@
                     (equal rest value)))))
 
 (defvar *fixture-fault* nil
-  "When :SETUP or :CLEANUP, that phase of NC-FIXTURE-TARGET's fixture signals.")
+  "Select a phase of NC-FIXTURE-TARGET that signals during a check.")
 
 (defun nc-fixture-target (cell)
   "Increment the integer in CELL by two, so every result has the cell's parity."
+  (when (eq *fixture-fault* :target) (error "fixture target failed"))
   (incf (car cell) 2))
 
 (defun define-faulty-fixture ()
@@ -169,6 +170,9 @@ and a named postcondition the even results violate."
      (:cleanup (context)
        (declare (ignore context))
        (when (eq *fixture-fault* :cleanup) (error "cleanup failed"))))
+    (:capture (before (if (eq *fixture-fault* :capture)
+                          (error "fixture capture failed")
+                          (car cell))))
     (:returns integer)
     (:post ((:odd "The result is odd.") (oddp result)))))
 
@@ -327,6 +331,47 @@ holding 10 + START, and a named postcondition the even results violate."
                    (:cases (:only (:when t) (:returns symbol)
                             (:post ((:a) (symbolp result)) ((:a) (eq result :x))))))))))
 
+(deftest non-keyword-condition-names-report-a-clause-error
+  (dolist (form '((defspec-function nc-debit
+                   (:args (balance integer) (amount integer))
+                   (:returns integer)
+                   (:post ((non-negative) (>= result 0))))
+                  (defspec-function nc-size
+                   (:args (amount integer))
+                   (:cases (:only (:when t) (:returns symbol)
+                            (:post ((a-name "A condition.") (symbolp result))))))))
+    (let ((condition (refusal form)))
+      (ok (and condition (search "condition name must be a keyword"
+                                 (princ-to-string condition)))))))
+
+(deftest non-keyword-condition-name-reasons-do-not-print-malformed-values
+  (let ((cycle (list 'non-negative))
+        ;; Keep the regression safe even if a reason starts printing the value again.
+        (*print-circle* t))
+    (setf (cdr cycle) cycle)
+    (dolist (name (list cycle (format nil "first~%second")))
+      (let ((condition (refusal `(defspec-function nc-identity
+                                  (:args (x integer))
+                                  (:returns integer)
+                                  (:post ((,name) t))))))
+        (ok (and condition
+                 (string= "the condition name must be a keyword"
+                          (invalid-function-spec-form-reason condition))))
+        (ok (and condition (search "is not a valid function spec clause"
+                                   (princ-to-string condition))))))))
+
+(deftest a-lambda-operator-is-an-ordinary-condition-form
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec-function nc-identity
+      (:args (x integer))
+      (:pre ((lambda (n) (> n 0)) x))
+      (:returns integer))
+    (let ((data (function-spec-data 'nc-identity)))
+      (ok (equal '(((lambda (n) (> n 0)) x)) (getf data :preconditions)))
+      (ok (eq :absent (getf data :condition-names :absent))))
+    (ok (eq :rejected (call-check-result-status (check-call 'nc-identity '(0)))))
+    (ok (eq :passed (call-check-result-status (check-call 'nc-identity '(1)))))))
+
 ;;; A call stays a call
 
 (defun nc-identity (x)
@@ -459,6 +504,7 @@ holding 10 + START, and a named postcondition the even results violate."
           (ok (field-line-p text "fixture error" ":cleanup simple-error cleanup failed"))
           (ok (field-line-p text "target called" "yes"))
           (ok (field-line-p text "call check" ":passed"))
+          (ok (not (field-line-p text "condition" "cleanup failed")))
           (ok (field-line-p text "setup arguments" "((13))"))))
       (testing "a cleanup that failed after the call broke a named condition"
         (let ((text (text 4 :cleanup)))
@@ -467,6 +513,30 @@ holding 10 + START, and a named postcondition the even results violate."
           (ok (field-line-p text "call check" ":failed :postcondition"))
           (ok (search ":post form 0 :odd" text))
           (ok (field-line-p text "recipe" "4")))))))
+
+(deftest describe-function-shows-saved-fixture-call-condition-reports
+  (let ((*registry* (make-hash-table-registry)))
+    (define-faulty-fixture)
+    (let ((*fixture-fault* :target))
+      (testing "target errors show the same condition in direct and fixture-backed results"
+        (dolist (result (list (check-call 'nc-fixture-target '((13)))
+                              (check-fixture 'nc-fixture-target 3)
+                              (check-function 'nc-fixture-target :trials 1 :seed 11)))
+          (let ((text (describe-text 'nc-fixture-target :detail :evidence
+                                     :results (list result))))
+            (ok (field-line-p text "condition" "fixture target failed"))
+            (ok (not (search "fixture error" text)))))))
+    (let ((*fixture-fault* :capture))
+      (testing "a capture error retains its message without recording a target call"
+        (let* ((result (check-fixture 'nc-fixture-target 3))
+               (observation (getf (fixture-check-data result) :observation))
+               (report (getf observation :condition-report))
+               (text (describe-text 'nc-fixture-target :detail :evidence
+                                    :results (list result))))
+          (ok (and (search "The :capture binding" report)
+                   (field-line-p text "condition" report)))
+          (ok (field-line-p text "target called" "no"))
+          (ok (field-line-p text "call check" ":error :contract-error phase :capture")))))))
 
 (deftest describe-function-distinguishes-target-entry-from-call-check
   (dolist (phase '(:capture :case-selection))
