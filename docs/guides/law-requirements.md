@@ -143,6 +143,57 @@ protocol through its Common Lisp REPL in an image that has loaded the
 declarations. The adapter's existing `spec-list` and `spec-symbol` keep their
 existing projections.
 
+## Export a Markdown catalog
+
+Use `export-specification` to inspect the registry as Markdown. It returns
+a string by default. Pass an output stream to write the document, or use
+`:stream t` for standard output.
+
+```lisp
+(cl-spec:export-specification :registry *payments*)
+
+(cl-spec:export-specification
+ :registry *payments*
+ :package :cl-spec/examples/payment-laws
+ :include-evidence t
+ :evidence (getf *payment-check* :evidence))
+```
+
+The package filter uses the home package of each name. Resolution can still
+reach definitions from other packages, which are shown by qualified name.
+Pass a registry containing the declarations for a system to export that
+system as a unit. The contract count uses targets discovered from the registry.
+Obligation counts use the target and the full obligation key, including the
+law name and scope. The evidence section also shows the verdict for each target
+and explains unresolved graphs or unmatched bindings. Current targets without
+a Law requirement show the verdict `:not-required`.
+
+The declaration portion is identical with or without evidence. Pass saved
+`run-property`, `check-function`, `check-call`, or `check-fixture` results
+through `:results`. Pass saved requirement evidence records through
+`:evidence`. The catalog runs no checks and does not query a generator
+backend. Evidence for removed targets can appear in the history without
+increasing the current counts. A registry without Law enumeration can
+display the supplied evidence but cannot assess it against current obligations.
+
+Each form is checked before copying. The initial limits are 2,048 traversal
+visits, 48 nesting levels, 1,024 array positions, 4,096 characters per
+string or identifier component, 4,096 bits per integer, and 32,768 printed
+characters per form. A rejected form carries an omission reason. The limits
+apply to display, while obligation matching retains the full scope. When
+ordinary Lisp array notation would hide information, the catalog shows the
+dimensions, element type, any fill pointer, and all elements in row-major
+order. String arrays that use this display show their full storage as a quoted
+string. The pre-copy limit includes the size of this metadata.
+Code and prose show control characters that would be changed by Markdown
+rendering as `\u{NNNN}` and mark where escaping was used. Leading spaces in
+prose appear as `\u{0020}`. Backslashes are doubled in that notation.
+Long names use compact anchors derived from their exact identity, with
+suffixes assigned in catalog order if hashes collide. A name beyond the
+identifier display limit shows an omission reason and a digest if available.
+An identifier beyond the digest budget has no anchor. The evidence section
+summarizes failures and omits argument values and recipes.
+
 ## Read the report
 
 - `:status` records whether a requirement was declared. A required target's

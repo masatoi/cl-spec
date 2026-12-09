@@ -42,6 +42,7 @@
            #:registry-properties-with-tag
            #:registry-clear
            #:registry-law-records
+           #:registry-law-records-supported-p
            #:registry-revision
            #:registry-observation
            #:registry-store-law-record
@@ -204,9 +205,6 @@ sorted."))
 (defgeneric registry-store-law-record (registry kind name record)
   (:documentation "Store a validated law record under KIND and NAME."))
 
-(defmethod registry-law-records ((registry t))
-  (refuse-registry registry 'registry-law-records))
-
 (defmethod registry-store-law-record ((registry t) kind name record)
   (declare (ignore kind name record))
   (refuse-registry registry 'registry-store-law-record))
@@ -261,6 +259,17 @@ object."
   (refuse-otherwise registry-properties-with-tag tag)
   (refuse-otherwise registry-clear))
 
+(setf (gethash (defmethod registry-law-records ((registry t))
+                 (refuse-registry registry 'registry-law-records))
+               *registry-refusal-methods*)
+      t)
+
+(defun registry-operation-supported-p (operation &rest arguments)
+  (some (lambda (method)
+          (and (null (method-qualifiers method))
+               (not (registry-refusal-method-p method))))
+        (compute-applicable-methods operation arguments)))
+
 (defun registry-object-p (object)
   "Return true when OBJECT has a primary REGISTRY-FIND-SPEC method of its own.
 
@@ -268,11 +277,11 @@ A registry is any object the REGISTRY-* generic functions have methods for; the
 methods on T only refuse.  Lookup is the one operation every registry needs, so
 it decides.  The self-spec bundle's REGISTRY-IMPLEMENTATION-P is the full check
 of every protocol function."
-  (and (some (lambda (method)
-               (and (null (method-qualifiers method))
-                    (not (registry-refusal-method-p method))))
-             (compute-applicable-methods #'registry-find-spec (list object nil)))
-       t))
+  (registry-operation-supported-p #'registry-find-spec object nil))
+
+(defun registry-law-records-supported-p (registry)
+  "Return whether REGISTRY implements law-record enumeration, without calling it."
+  (registry-operation-supported-p #'registry-law-records registry))
 
 (defstruct (property-entry (:constructor make-property-entry (property targets tags)))
   "A property together with the index keys it was registered under, so that

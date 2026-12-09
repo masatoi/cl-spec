@@ -10,7 +10,8 @@
   (:import-from #:cl-spec/src/registry
                 #:*registry* #:check-registry #:registry-revision #:registry-observation)
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
-  (:export #:assess-requirements #:check-requirements))
+  (:export #:assess-requirements #:check-requirements
+           #:assess-requirement-report #:check-requirement-evidence))
 
 (in-package #:cl-spec/src/requirement-check)
 
@@ -108,6 +109,7 @@
     (t :unsatisfied)))
 
 (defun assess-requirement-report (report evidence)
+  "Add judgements for validated EVIDENCE to a fresh, caller-owned REPORT."
   (let ((index (make-hash-table :test #'equal))
         (used (make-hash-table :test #'equal))
         (policy (getf (getf report :declaration) :policy))
@@ -133,13 +135,18 @@
             (getf report :unused-evidence) unused)
       report)))
 
+(defun check-requirement-evidence (evidence &optional (operator 'assess-requirements))
+  "Validate saved requirement EVIDENCE and return the original list."
+  (unless (and (finite-list-p evidence) (every #'evidence-record-p evidence))
+    (error 'invalid-argument :operator operator :argument :evidence
+                             :datum evidence :reason "expected version-one requirement evidence"))
+  evidence)
+
 (defun assess-requirements (target &key evidence (registry *registry*))
   "Compare saved CHECK-REQUIREMENTS evidence with TARGET's current declaration and policy.
 EVIDENCE is a list of trusted version-one records produced by CHECK-REQUIREMENTS.
 This query does not execute specifications. Evidence for other targets is ignored."
-  (unless (and (finite-list-p evidence) (every #'evidence-record-p evidence))
-    (error 'invalid-argument :operator 'assess-requirements :argument :evidence
-                             :datum evidence :reason "expected version-one requirement evidence"))
+  (check-requirement-evidence evidence)
   (snapshot-value
    (assess-requirement-report (requirements-data target :registry registry) evidence)))
 

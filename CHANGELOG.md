@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Export a Markdown specification catalog with `export-specification`. It
+  lists registered declarations, links their references, and can show saved
+  results and law requirement evidence with separate counts and verdicts.
+
 - Read a registered specification as text. `describe-function` gathers a
   function's contract, the properties about it and its law requirements, and
   says so when the contract is missing. `describe-spec`, `describe-property`
