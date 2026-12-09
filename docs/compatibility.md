@@ -77,6 +77,11 @@ built-in registry and the conformance suite cover sequential operation.
 Synchronization and recovery inside custom registry methods belong to the
 implementation of that registry. [Registry conformance guide](guides/self-specification-guide.md#7-check-your-own-registry-implementation)
 
+`export-specification` supports registries implementing these operations.
+Law enumeration is an additional capability. An export from a registry
+without it shows the available definitions, labels the target counts as
+partial, and reports that current law requirements cannot be assessed.
+
 ### Conditions
 
 The 1.x contract includes the following condition types and their documented

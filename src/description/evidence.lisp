@@ -34,9 +34,9 @@
     ((or call-check-result fixture-check-result) :function-spec)
     (t :unknown)))
 
-(defun result-subject (result)
+(defun result-subject (result &optional (summary (evidence-summary result)))
   "Return RESULT's subject as (ENTITY-KIND NAME), read from its saved evidence."
-  (list (result-entity-kind result) (getf (getf (evidence-summary result) :subject) :name)))
+  (list (result-entity-kind result) (getf (getf summary :subject) :name)))
 
 (defun declaration-match (entity-kind subject registry)
   "Compare a result SUBJECT's saved definition digest with the current definition.

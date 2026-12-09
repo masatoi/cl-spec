@@ -50,6 +50,10 @@ operation must check. `check-requirements` runs explicitly bound properties or
 Function Specs and reports missing specifications, finite evidence and
 declaration freshness. [Law requirements guide](docs/guides/law-requirements.md)
 
+`export-specification` writes a Markdown catalog of registered definitions,
+their references, and law requirements. Supply saved results and requirement
+evidence to include their current assessment. [Exporting a catalog](docs/guides/law-requirements.md#export-a-markdown-catalog)
+
 ## Systems
 
 | System | Contents | Extra dependency |

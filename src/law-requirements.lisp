@@ -13,7 +13,8 @@
   (:import-from #:cl-spec/src/schema #:definition-digest #:digest-exclusions)
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
   (:export #:register-law #:register-law-set #:register-requirements
-           #:requirements-data #:list-requirement-targets))
+           #:requirements-data #:list-requirement-targets
+           #:law-index #:catalog-requirement-report #:normalized-obligation-key-p))
 
 (in-package #:cl-spec/src/law-requirements)
 
@@ -62,6 +63,18 @@
              (push key keys))
     (list* :law (second value)
            (loop for key in *scope-keys* append (list key (snapshot-value (getf scope key)))))))
+
+(defun normalized-obligation-key-p (key)
+  "Check a saved obligation KEY without copying its scope values."
+  (when (and (consp key) (eq :law (first key))
+             (consp (rest key)) (law-symbol-p (second key)))
+    (let ((tail (cddr key)))
+      (and (loop for field in *scope-keys*
+                 always (and (consp tail) (consp (cdr tail))
+                             (eq field (first tail))
+                             (prog1 (scope-value-p (second tail))
+                               (setf tail (cddr tail)))))
+           (null tail)))))
 
 (defun declaration-order-key (data)
   ;; DATA contains only ordinary reader data with qualified, interned symbols.
@@ -154,16 +167,17 @@ or (:NOT-APPLICABLE REASON). A NIL policy uses the CHECK-CONTRACTS baseline."
                      registry 'register-requirements))
 
 (defun law-index (registry)
+  "Index the read-only law records in one REGISTRY enumeration."
   (let ((index (make-hash-table :test #'equal)))
     (dolist (record (registry-law-records registry) index)
       (setf (gethash (cons (getf record :record-kind) (getf record :name)) index) record))))
 
-(defun resolve-law-sets (roots index)
+(defun resolve-law-sets (roots index &key (legacy-order-p t))
   ;; An explicit DFS stack keeps the path of active ancestors and visits each set once.
   (let ((pending (mapcar (lambda (name) (list :enter name nil)) roots))
         (states (make-hash-table :test #'eq))
         (obligations (make-hash-table :test #'equal))
-        (sets nil) (unknown-sets nil) (diagnostics nil))
+        (obligation-keys nil) (sets nil) (unknown-sets nil) (diagnostics nil))
     (loop while pending
           for (action name path) = (pop pending)
           do (cond
@@ -177,21 +191,25 @@ or (:NOT-APPLICABLE REASON). A NIL policy uses the CHECK-CONTRACTS baseline."
                      (push set sets)
                      (setf (gethash name states) :active)
                      (push (list :leave name nil) pending)
-                     (let ((next-path (cons name path)))
-                       (dolist (member (reverse (getf set :members)))
+                     (let ((next-path (cons name path)) (children nil))
+                       (dolist (member (getf set :members))
                          (ecase (first member)
-                           (:law-set (push (list :enter (second member) next-path) pending))
-                           (:law (push name (gethash member obligations)))))))
+                           (:law-set (push (list :enter (second member) next-path) children))
+                           (:law
+                            (let ((origins (gethash member obligations)))
+                              (unless origins (push member obligation-keys))
+                              (setf (gethash member obligations) (cons name origins))))))
+                       (setf pending (nreconc children pending))))
                     (t (setf (gethash name states) :done)
                        (push name unknown-sets)
                        (push (list :kind :unknown-law-set :name name) diagnostics)))))))
-    (values (sorted-declarations sets :key (lambda (set) (getf set :name)))
-            (sorted-declarations
-             (loop for key being the hash-keys of obligations using (hash-value origins)
-                   collect (list key (sorted-symbols origins)))
-             :key #'first)
-            (sorted-symbols unknown-sets)
-            (nreverse diagnostics))))
+    (let ((rows (loop for key in (nreverse obligation-keys)
+                      collect (list key (sorted-symbols (gethash key obligations))))))
+      ;; Saved evidence includes the existing order of the reached set records.
+      (values (sorted-declarations sets :key (lambda (set) (getf set :name)))
+              (if legacy-order-p (sorted-declarations rows :key #'first) rows)
+              (sorted-symbols unknown-sets)
+              (nreverse diagnostics)))))
 
 (defun specification-binding (target specification registry)
   "Return a binding diagnostic and the matching executable definition, if present."
@@ -208,9 +226,9 @@ or (:NOT-APPLICABLE REASON). A NIL policy uses the CHECK-CONTRACTS baseline."
                (t (values :target-mismatch nil)))))
       (otherwise (values :unmapped nil)))))
 
-(defun requirement-rows (target resolved bindings index registry)
+(defun requirement-rows (target resolved bindings index registry identity-p)
   (let ((rows nil) (diagnostics nil) (used-bindings (make-hash-table :test #'equal))
-        (digests (make-hash-table :test #'equal)))
+        (digests (when identity-p (make-hash-table :test #'equal))))
     (dolist (binding bindings)
       (setf (gethash (first binding) used-bindings) (rest binding)))
     (loop for (key origins) in resolved
@@ -222,7 +240,7 @@ or (:NOT-APPLICABLE REASON). A NIL policy uses the CHECK-CONTRACTS baseline."
              (multiple-value-bind (status definition)
                  (specification-binding target specification registry)
                (let ((digest
-                       (when definition
+                       (when (and definition digests)
                          (or (gethash specification digests)
                              (setf (gethash specification digests)
                                    (multiple-value-list
@@ -236,30 +254,38 @@ or (:NOT-APPLICABLE REASON). A NIL policy uses the CHECK-CONTRACTS baseline."
         (push (list :kind :unmatched-binding :binding binding) diagnostics)))
     (values (nreverse rows) (nreverse diagnostics))))
 
+(defun requirement-report (target registry index revision &key identity-p legacy-order-p)
+  (let* ((declaration (gethash (cons :requirement-declaration target) index))
+         (roots (getf declaration :law-sets)))
+    (multiple-value-bind (sets resolved unknown-sets graph-diagnostics)
+        (resolve-law-sets roots index :legacy-order-p legacy-order-p)
+      (multiple-value-bind (rows binding-diagnostics)
+          (requirement-rows target resolved (getf declaration :bindings) index registry identity-p)
+        (let ((observation (registry-observation registry revision)))
+          (list :schema-version 1 :record-kind :requirements :target target
+                :status (if declaration :required :not-required)
+                :declaration declaration :law-sets sets :unknown-law-sets unknown-sets
+                :registry-observation observation
+                :obligations rows
+                :diagnostics (append graph-diagnostics binding-diagnostics
+                                     (when (eq observation :changed)
+                                       (list (list :kind :registry-changed))))
+                :digest-exclusions (digest-exclusions)))))))
+
+(defun catalog-requirement-report (target registry index &key identity-p)
+  "Resolve TARGET from the catalog's INDEX with no report-wide snapshot.
+Treat nested declaration records as read-only. Request IDENTITY-P for evidence matching."
+  (requirement-report target registry index (registry-revision registry) :identity-p identity-p))
+
 (defun requirements-data (target &key (registry *registry*))
   "Return TARGET's version-one requirement graph, resolved obligations and binding diagnostics.
 Resolve Registry declarations and definition identities without running a specification."
   (require-law-name target 'requirements-data :target)
   (setf registry (check-registry registry 'requirements-data))
-  (let* ((revision (registry-revision registry))
-         (index (law-index registry))
-         (declaration (gethash (cons :requirement-declaration target) index))
-         (roots (getf declaration :law-sets)))
-    (multiple-value-bind (sets resolved unknown-sets graph-diagnostics)
-        (resolve-law-sets roots index)
-      (multiple-value-bind (rows binding-diagnostics)
-          (requirement-rows target resolved (getf declaration :bindings) index registry)
-        (let ((observation (registry-observation registry revision)))
-          (snapshot-value
-           (list :schema-version 1 :record-kind :requirements :target target
-                 :status (if declaration :required :not-required)
-                 :declaration declaration :law-sets sets :unknown-law-sets unknown-sets
-                 :registry-observation observation
-                 :obligations rows
-                 :diagnostics (append graph-diagnostics binding-diagnostics
-                                      (when (eq observation :changed)
-                                        (list (list :kind :registry-changed))))
-                 :digest-exclusions (digest-exclusions))))))))
+  (let ((revision (registry-revision registry)))
+    (snapshot-value
+     (requirement-report target registry (law-index registry) revision
+                         :identity-p t :legacy-order-p t))))
 
 (defun list-requirement-targets (&key law law-set (registry *registry*))
   "List registered requirement targets, optionally filtered by a reachable LAW or LAW-SET.

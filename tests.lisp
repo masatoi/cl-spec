@@ -10,6 +10,7 @@
   (:import-from #:cl-spec/tests/contract-runner-test)
   (:import-from #:cl-spec/tests/law-examples-test)
   (:import-from #:cl-spec/tests/law-requirements-test)
+  (:import-from #:cl-spec/tests/markdown-catalog-test)
   (:import-from #:cl-spec/tests/rove-test)
   (:import-from #:cl-spec/tests/coverage-test)
   (:import-from #:cl-spec/tests/coverage-direct-test)

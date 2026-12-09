@@ -5,6 +5,8 @@
 (defpackage #:cl-spec/main
   (:nicknames #:cl-spec)
   (:use #:cl)
+  (:import-from #:cl-spec/src/export-specification #:export-specification)
+  (:export #:export-specification)
   (:import-from #:cl-spec/src/function-examples #:check-function-with-examples)
   (:export #:check-function-with-examples)
   (:import-from #:cl-spec/src/contract-runner #:check-contracts #:judge-contract-result)
