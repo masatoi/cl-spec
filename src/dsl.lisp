@@ -1143,10 +1143,16 @@ backend default run in its place. NIL remains a valid empty table."
 (defun property-predicate-forms (forms)
   "Keep declarations in lambda scope and check resumed work between body forms."
   (let ((checkpoint (gensym "CHECKPOINT"))
-        (declarations nil))
-    (loop while (and (consp (first forms)) (eq 'declare (caar forms)))
-          do (push (pop forms) declarations))
-    `(,@(nreverse declarations)
+        (prefix nil)
+        (documented-p nil))
+    ;; Lambda documentation can occur between declarations. A final string
+    ;; is the predicate's return value and must stay in the executable body.
+    (loop for form = (first forms)
+          while (cond ((and (consp form) (eq 'declare (car form))) t)
+                      ((and (stringp form) (rest forms) (not documented-p))
+                       (setf documented-p t)))
+          do (push (pop forms) prefix))
+    `(,@(nreverse prefix)
       (let ((,checkpoint *property-checkpoint*)
             (*property-checkpoint* nil))
         (declare (ignorable ,checkpoint))

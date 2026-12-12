@@ -152,6 +152,23 @@
         (ok (equal (list (cl-spec/src/property:property-name property))
                    (cl-spec/src/registry:properties-for '+)))))))
 
+(deftest defproperty-keeps-lambda-documentation-and-declarations-in-scope
+  (let ((*registry* (make-hash-table-registry)))
+    (defproperty documented-predicate ((x integer))
+      (:trials (:normal 1))
+      (declare (type integer x))
+      "Increment the argument and report both values."
+      (declare (special x))
+      (incf x)
+      (values x (symbol-value 'x)))
+    (defproperty string-predicate ((x integer))
+      (declare (ignore x))
+      "result")
+    (flet ((predicate (name)
+             (cl-spec/src/property:property-function (cl-spec/src/registry:find-property name))))
+      (ok (equal '(4 4) (multiple-value-list (funcall (predicate 'documented-predicate) 3))))
+      (ok (equal "result" (funcall (predicate 'string-predicate) 3))))))
+
 (deftest defproperty-stops-consuming-options-at-the-first-non-option
   (testing "a keyword-headed form after the first predicate is body, not an option"
     ;; The parser is exercised directly: compiling the body would call the

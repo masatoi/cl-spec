@@ -280,12 +280,11 @@
 
 #+(and sbcl sb-thread)
 (defun earliest-active-clock
-    (clocks &key excluded-phase (paused-timers *paused-timers*) include-held)
+    (clocks &key excluded-phase (paused-timers *paused-timers*) (states '(:armed)))
   (let ((earliest nil))
     (dolist (clock clocks earliest)
       (let ((phase (deadline-clock-phase clock)))
-        (unless (or (not (member (deadline-clock-state clock)
-                                 (if include-held '(:armed :held) '(:armed))))
+        (unless (or (not (member (deadline-clock-state clock) states))
                     (member clock paused-timers)
                     (and phase (or (eq phase excluded-phase)
                                    (run-limits-timeout (timed-phase-owner phase)))))
@@ -306,18 +305,19 @@
   (funcall (deadline-clock-expire clock)))
 
 (defun property-checkpoint ()
-  "Return a check for a held deadline owned by this predicate's phase, or NIL."
+  "Check for deadlines held since entry to this predicate, including enclosing runs."
   #+(and sbcl sb-thread)
-  (let ((clock (first *timer-scopes*)))
-    ;; A property invoked during rollback must not deliver its caller's deadline.
-    (when (and clock *timed-phase* (eq *timed-phase* (deadline-clock-phase clock))
-               (eq *run-limits* (timed-phase-owner *timed-phase*))
-               (eq :armed (deadline-clock-state clock)))
+  (let ((clocks (loop for clock in *timer-scopes*
+                      when (and (eq :armed (deadline-clock-state clock))
+                                (not (member clock *paused-timers*)))
+                        collect clock)))
+    ;; Ignore clocks already held at entry so rollback can run another property.
+    (when clocks
       (lambda ()
-        ;; Only a completed fixture hook can hold an already expired clock.
-        (when (eq :held (deadline-clock-state clock))
+        (when (find :held clocks :key #'deadline-clock-state)
           (with-timer-bookkeeping
-            (expire-clock clock nil))))))
+            (let ((clock (earliest-active-clock clocks :states '(:held))))
+              (when clock (expire-clock clock nil))))))))
   #-(and sbcl sb-thread) nil)
 
 (defun check-deadline ()
@@ -327,7 +327,7 @@ during an outward fixture exit. Returns NIL when execution may continue."
   #+(and sbcl sb-thread)
   (when *timer-scopes*
     (with-timer-bookkeeping
-      (let ((clock (earliest-active-clock *timer-scopes* :include-held t)))
+      (let ((clock (earliest-active-clock *timer-scopes* :states '(:armed :held))))
         (when (and clock (<= (deadline-clock-deadline clock) (get-internal-real-time)))
           (expire-clock clock nil)))))
   nil)

@@ -1315,8 +1315,9 @@ A deadline still in the future stays armed. It can expire during later
 application rollback or after that rollback redirects control into the run.
 If the deadline has already expired, the runner holds it during the outward
 unwind so the original transfer can complete. When rollback redirects that exit
-back into a generated `defproperty` predicate, the predicate checks its held
-deadline between top-level body forms. For example, if a top-level `catch`
+back into a generated `defproperty` predicate, the predicate checks between
+top-level body forms for deadlines held since entry, including deadlines of
+enclosing runs. For example, if a top-level `catch`
 returns after the redirect, the next form will not start. Recompile existing
 `defproperty` declarations to enable these checks.
 
