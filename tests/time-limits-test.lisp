@@ -712,6 +712,51 @@
         (ok (eq :property (getf timeout :phase)))
         (ok (eq (if (eq option :timeout) :run :trial) (getf timeout :limit)))))))
 
+#+(and sbcl sb-thread)
+(deftest redirected-expired-deadline-stops-before-next-property-form
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (events nil) (redirect-p nil))
+    (cl-spec:defspec-function funcall
+      (:args (op function)) (:returns t)
+      (:fixture (:isolation :fresh) (:version 1) (:recipe (r (member 0)))
+        (:setup (context) (declare (ignore context r))
+          (list (lambda () (throw 'outward (values :escaped 7)))))
+        (:cleanup (context) (declare (ignore context r))
+          (sleep 1/3) (push :hook events))))
+    (cl-spec:defproperty rollback-work () (:trials (:normal 1))
+      (push :rollback events)
+      (push :rolled-back events))
+    (cl-spec:defproperty redirected-exit ((x integer)) (:trials (:normal 1))
+      (declare (ignore x))
+      (catch 'stay
+        (sb-sys:without-interrupts
+          (unwind-protect
+               (cl-spec:check-function 'funcall :trials 1 :seed 1 :options '(:cleanup-timeout 1))
+            ;; A check inside rollback must leave the caller's held deadline alone.
+            (funcall (cl-spec:property-function (cl-spec:find-property 'rollback-work)))
+            (when redirect-p (throw 'stay :redirected)))))
+      (push :resumed events)
+      (sleep 3)
+      t)
+    (dolist (option '(:timeout :trial-timeout))
+      (flet ((run ()
+               (catch 'outward
+                 (cl-spec:result-data
+                  (cl-spec:run-property 'redirected-exit :seed 1 :options (list option 1/8))))))
+        (setf redirect-p nil events nil)
+        (ok (equal '(:escaped 7) (multiple-value-list (run))))
+        (ok (equal '(:hook :rollback :rolled-back) (reverse events)))
+        (setf redirect-p t events nil)
+        (let* ((data (handler-case (sb-ext:with-timeout 3/2 (run))
+                       (sb-ext:timeout () (list :status :watchdog))))
+               (timeout (getf data :timeout)))
+          (ok (eq :timeout (getf data :status)))
+          (ok (eq (if (eq option :timeout) :run :trial) (getf timeout :limit)))
+          (ok (eq :property (getf timeout :phase)))
+          (ok (eql 1 (getf timeout :trial)))
+          (ok (member (getf (getf timeout :cleanup) :status) '(:completed :timeout)))
+          (ok (equal '(:hook :rollback :rolled-back) (reverse events))))))))
+
 (deftest deadline-checkpoint-preserves-normal-values-and-outward-exits
   (ok (null (cl-spec:check-deadline)))
   (ok (equal '(1 2) (multiple-value-list

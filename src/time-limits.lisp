@@ -11,7 +11,7 @@
            #:call-with-shrink-candidate #:with-native-shrink
            #:with-native-candidate #:with-native-shrink-draw
            #:call-with-run-limit-handoff #:run-clock-start
-           #:check-deadline #:with-deadline-checkpoint))
+           #:check-deadline #:with-deadline-checkpoint #:property-checkpoint))
 (in-package #:cl-spec/src/time-limits)
 
 (defstruct (run-limits (:copier nil))
@@ -304,6 +304,21 @@
   (let ((phase (deadline-clock-phase clock)))
     (when (and phase cleanup) (record-phase-cleanup phase cleanup)))
   (funcall (deadline-clock-expire clock)))
+
+(defun property-checkpoint ()
+  "Return a check for a held deadline owned by this predicate's phase, or NIL."
+  #+(and sbcl sb-thread)
+  (let ((clock (first *timer-scopes*)))
+    ;; A property invoked during rollback must not deliver its caller's deadline.
+    (when (and clock *timed-phase* (eq *timed-phase* (deadline-clock-phase clock))
+               (eq *run-limits* (timed-phase-owner *timed-phase*))
+               (eq :armed (deadline-clock-state clock)))
+      (lambda ()
+        ;; Only a completed fixture hook can hold an already expired clock.
+        (when (eq :held (deadline-clock-state clock))
+          (with-timer-bookkeeping
+            (expire-clock clock nil))))))
+  #-(and sbcl sb-thread) nil)
 
 (defun check-deadline ()
   "At a safe point in the current thread, deliver an expired deadline awaiting delivery.

@@ -3,7 +3,8 @@
 (defpackage #:cl-spec/src/execution
   (:use #:cl)
   (:import-from #:cl-spec/src/utils/value-snapshot #:snapshot-value)
-  (:import-from #:cl-spec/src/time-limits #:with-run-phase #:mark-run-phase)
+  (:import-from #:cl-spec/src/time-limits #:with-run-phase #:mark-run-phase
+                #:property-checkpoint)
   (:import-from #:cl-spec/src/definition-validation #:finite-definition-form-p)
   (:import-from #:cl-spec/src/coverage-report #:collect-coverage-trial #:*coverage-context*)
   (:import-from #:cl-spec/src/coverage-report
@@ -16,7 +17,7 @@
   (:import-from #:cl-spec/src/utils/printing #:condition-report-text)
   (:import-from #:cl-spec/src/call-outcome
                 #:call-outcome #:call-outcome-kind #:call-outcome-values #:call-outcome-condition)
-  (:import-from #:cl-spec/src/property #:property #:property-function)
+  (:import-from #:cl-spec/src/property #:property #:property-function #:*property-checkpoint*)
   (:export #:trial-observation-lifecycle #:trial-observation-call-evidence
            #:*trial-observations* #:trial-observation #:make-trial-observation
            #:trial-observation-arguments #:trial-observation-arguments-mutated-p
@@ -290,7 +291,8 @@ Specializations must classify during this invocation, never by rerunning it."))
   (coverage-implicit-pre)
   (mark-run-phase :property)
   (handler-case
-      (let ((value (apply (property-function property) arguments)))
+      (let ((value (let ((*property-checkpoint* (property-checkpoint)))
+                     (apply (property-function property) arguments))))
         (coverage-mark-stage :target-observed)
         (if value
             (values :passed nil nil nil nil value)

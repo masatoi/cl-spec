@@ -59,7 +59,7 @@
 
 ## 0.2 実装状況表
 
-この表は2026-11-01時点のmainのスナップショットであり、実行時のcapability APIではない。
+この表は1.2.0に向けた開発版の実装状況を示す。公開版ごとの差分は[変更履歴](../CHANGELOG.md)を参照する。
 2026-09-13（main `502a6f2`）に作り、その後に入った機能の行を足している。
 各機能の正確な意味は、表が指す節と§73.5以降のimplementation addendumを参照する。
 直近の現状整理と残課題の優先順位は§73.5を参照する。
@@ -86,7 +86,9 @@
 | 反例artifactと直接再検査 | 実装済み | `make-counterexample-artifact`、`serialize-counterexample-artifact`／`deserialize-counterexample-artifact`（reader を使わない有界codec）、`recheck-counterexample`。再生成によるreplayとは別の操作（§57、§73.5 addendum: counterexample artifacts） |
 | 検証の十分性評価 | 実装済み | `evidence-summary`、`assess-evidence`。`:passed`と、方針を満たした`:satisfied`を区別する（Evidence sufficiency addendum） |
 | Coverage | 実装済み（宣言から導ける範囲） | `coverage-schema`、`coverage-data`、実行関数の`:coverage`オプション。計測していない次元は未測定と明示する（`docs/superpowers/specs/2026-09-27-coverage-protocol-design.md`） |
-| 人間向けdescribeビュー | 実装済み（テキスト） | `describe-spec`、`describe-property`、`describe-function`、`describe-requirements`。構造化データの投影で、検査を実行しない。Markdown出力は未実装（`docs/superpowers/specs/2026-12-06-human-readable-specs-design.md`） |
+| 法則と要求 | 実装済み | `deflaw`、`deflaw-set`、`defrequirements`で宣言し、`check-requirements`で要求と検証結果を照合する。[ガイド](guides/law-requirements.md) |
+| 人間向けdescribeビュー | 実装済み（テキスト） | `describe-spec`、`describe-property`、`describe-function`、`describe-requirements`。構造化データの投影で、検査を実行しない。 |
+| Markdown仕様カタログ | 実装済み | `export-specification`で登録済みの宣言と参照関係を出力する。保存済みの結果や要求の検証記録を付加できる。[ガイド](guides/law-requirements.md#export-a-markdown-catalog) |
 | Instrumentation | 実装済み | 独立system、`:input` / `:output` / `:post`。`instrumentation-status`で導入状態と宣言の鮮度を、`refresh-instrumentation`で再構築を扱う（Instrumentation freshness addendum） |
 | cl-mcp adapter | cl-mcp側に実装 | 本リポジトリには無い。`spec-list`・`spec-symbol`・`spec-describe`・`spec-check`。公開名や想定tool名の存在を利用可能の根拠にしない |
 | 状態隔離 | 一部実装 | `:fixture`の`:isolation :fresh`と§41の状態機械は、試行ごとに定義者が新しいメモリ内状態を用意する |
@@ -3885,8 +3887,12 @@ setupや評価を中断してもcleanupを実行し、期限後はその上限�
 脱出先が期限の適用範囲の外にある場合、フック中に迎えた期限はロールバックを妨げず、
 元の脱出が呼び出し元に届く。フック終了時にまだ迎えていない期限は引き続き有効であり、
 その後のロールバック中や、ロールバックが外側の実行内に制御を戻した後にも発火する。
-ロールバックが外向きの脱出を実行内へ差し戻す場合、再開点に
-`check-deadline` または `with-deadline-checkpoint` を置ける。
+ロールバックが外向きの脱出を生成試行のProperty内へ差し戻す場合、
+`defproperty` は本体の最上位の式から次の式へ進む前に、その試行で保留された期限を確認する。
+既存の宣言には再コンパイルでこの確認を追加できる。ロールバック中に別の述語を直接
+呼び出しても、呼び出し元の保留中の期限は通知しない。
+ループの次の反復など一つの式の中で処理を再開する場合や、述語を手書きする場合は、
+再開点に `check-deadline` または `with-deadline-checkpoint` を置ける。
 `check-deadline` は現在のスレッドで適用される未通知の期限のうち最も早い元の絶対期限を
 確認する。続行できる場合はNILを返す。期限が切れている場合は、保存したcleanupの
 結果を保持して通常のタイムアウト経路で通知する。cleanupのために一時停止された
