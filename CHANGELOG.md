@@ -1,6 +1,6 @@
 # Changelog
 
-## v1.2.0 (unreleased)
+## v1.2.0
 
 - After fixture rollback redirects an outward exit back into a property,
   check for a held run or trial deadline before the next top-level predicate
@@ -37,6 +37,9 @@
   and `defrequirements`. The macros use the existing registration, diagnostics
   and evidence policies.
   [Law requirements guide](docs/guides/law-requirements.md)
+- Add a [Coalton discount example](docs/guides/coalton-discount.md) and
+  extend executable self-specifications for contract suites and law requirements.
+- The ASDF system versions and generated-run provenance report `1.2.0`.
 
 ## v1.1.1
 

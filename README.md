@@ -6,7 +6,7 @@
 An executable semantic IR and property framework for Common Lisp programs,
 designed for both humans and LLM coding agents.
 
-**cl-spec 1.2.0 (in preparation).** The [1.x compatibility policy](docs/compatibility.md)
+**cl-spec 1.2.0.** The [1.x compatibility policy](docs/compatibility.md)
 defines the supported API, data formats, and replay guarantees.
 
 Normalization, validation, structured explain,
@@ -79,24 +79,13 @@ backend into `cl-spec:*generator-backend*`.
 
 ## Installation
 
-For the published release, clone the tag and use the
-[1.1.1 documentation](https://github.com/masatoi/cl-spec/blob/v1.1.1/README.md).
+Clone the release tag and start a fresh Lisp session in the checkout.
+See the [1.2.0 changes](CHANGELOG.md#v120) for migration details.
 
 ```sh
-git clone --branch v1.1.1 https://github.com/masatoi/cl-spec.git
+git clone --branch v1.2.0 https://github.com/masatoi/cl-spec.git
 cd cl-spec
 ```
-
-For the features described here, including named conditions, the law declaration
-macros, the `describe-*` views and Markdown export, clone the development branch
-instead. See the [1.2.0 changes](CHANGELOG.md) for migration details.
-
-```sh
-git clone --branch main https://github.com/masatoi/cl-spec.git
-cd cl-spec
-```
-
-Start a fresh Lisp session in the checkout.
 
 The core requires ASDF.
 
