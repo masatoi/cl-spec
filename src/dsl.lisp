@@ -32,7 +32,7 @@
   (:import-from #:cl-spec/src/registry
                 #:register-spec #:check-spec-name)
   (:import-from #:cl-spec/src/property
-                #:property
+                #:property #:*property-checkpoint*
                 #:register-property
                 #:+trial-profiles+
                 #:trial-profile-p)
@@ -1140,6 +1140,26 @@ backend default run in its place. NIL remains a valid empty table."
                            (integerp count) (>= count 0)
                            (progn (push profile seen) t))))))
 
+(defun property-predicate-forms (forms)
+  "Keep declarations in lambda scope and check resumed work between body forms."
+  (let ((checkpoint (gensym "CHECKPOINT"))
+        (prefix nil)
+        (documented-p nil))
+    ;; Lambda documentation can occur between declarations. A final string
+    ;; is the predicate's return value and must stay in the executable body.
+    (loop for form = (first forms)
+          while (cond ((and (consp form) (eq 'declare (car form))) t)
+                      ((and (stringp form) (rest forms) (not documented-p))
+                       (setf documented-p t)))
+          do (push (pop forms) prefix))
+    `(,@(nreverse prefix)
+      (let ((,checkpoint *property-checkpoint*)
+            (*property-checkpoint* nil))
+        (declare (ignorable ,checkpoint))
+        ,@(loop for (form . more) on forms
+                collect form
+                when more collect `(when ,checkpoint (funcall ,checkpoint)))))))
+
 (defun expand-property-definition (whole name arguments body source-location)
   "Return the form DEFPROPERTY expands into.
 
@@ -1186,7 +1206,7 @@ predicate has to be compiled into a real function rather than kept as a list."
                                    ;; project's CI gate is a zero warning
                                    ;; compile.
                                    (declare (ignorable ,@(mapcar #'first arguments)))
-                                   ,@forms))))))
+                                   ,@(property-predicate-forms forms)))))))
 
 (defmacro defproperty (&whole whole name arguments &body body)
   "Define a property named NAME over generated ARGUMENTS.

@@ -20,7 +20,7 @@
                 #:*registry* #:check-registry
                 #:registry-register-property)
   (:import-from #:cl-spec/src/utils/arguments #:check-argument)
-  (:export #:validate-property-executable
+  (:export #:*property-checkpoint* #:validate-property-executable
            #:property
            #:property-name
            #:property-arguments #:property-argument-schema #:property-arguments-spec
@@ -41,6 +41,10 @@
            #:register-property))
 
 (in-package #:cl-spec/src/property)
+
+(defvar *property-checkpoint* nil
+  "Runner-supplied continuation check for one predicate invocation.
+The compiled predicate captures it on entry and masks it during nested direct calls.")
 
 (defparameter +trial-profiles+ '(:smoke :normal :extended :stress)
   "The trial profiles of specification §33, from cheapest to most expensive.

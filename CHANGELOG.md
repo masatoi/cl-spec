@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## v1.2.0 (unreleased)
+
+- After fixture rollback redirects an outward exit back into a property,
+  check for a held run or trial deadline before the next top-level predicate
+  form. Recompile `defproperty` declarations to pick up these checks. Inside
+  a single form, use an explicit [deadline checkpoint](README.md#generated-run-time-limits).
+  [Issue #225](https://github.com/masatoi/cl-spec/issues/225)
 
 - Export a Markdown specification catalog with `export-specification`. It
   lists registered declarations, links their references, and can show saved

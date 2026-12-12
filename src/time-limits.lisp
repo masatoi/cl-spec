@@ -11,7 +11,7 @@
            #:call-with-shrink-candidate #:with-native-shrink
            #:with-native-candidate #:with-native-shrink-draw
            #:call-with-run-limit-handoff #:run-clock-start
-           #:check-deadline #:with-deadline-checkpoint))
+           #:check-deadline #:with-deadline-checkpoint #:property-checkpoint))
 (in-package #:cl-spec/src/time-limits)
 
 (defstruct (run-limits (:copier nil))
@@ -280,12 +280,11 @@
 
 #+(and sbcl sb-thread)
 (defun earliest-active-clock
-    (clocks &key excluded-phase (paused-timers *paused-timers*) include-held)
+    (clocks &key excluded-phase (paused-timers *paused-timers*) (states '(:armed)))
   (let ((earliest nil))
     (dolist (clock clocks earliest)
       (let ((phase (deadline-clock-phase clock)))
-        (unless (or (not (member (deadline-clock-state clock)
-                                 (if include-held '(:armed :held) '(:armed))))
+        (unless (or (not (member (deadline-clock-state clock) states))
                     (member clock paused-timers)
                     (and phase (or (eq phase excluded-phase)
                                    (run-limits-timeout (timed-phase-owner phase)))))
@@ -305,6 +304,22 @@
     (when (and phase cleanup) (record-phase-cleanup phase cleanup)))
   (funcall (deadline-clock-expire clock)))
 
+(defun property-checkpoint ()
+  "Check for deadlines held since entry to this predicate, including enclosing runs."
+  #+(and sbcl sb-thread)
+  (let ((clocks (loop for clock in *timer-scopes*
+                      when (and (eq :armed (deadline-clock-state clock))
+                                (not (member clock *paused-timers*)))
+                        collect clock)))
+    ;; Ignore clocks already held at entry so rollback can run another property.
+    (when clocks
+      (lambda ()
+        (when (find :held clocks :key #'deadline-clock-state)
+          (with-timer-bookkeeping
+            (let ((clock (earliest-active-clock clocks :states '(:held))))
+              (when clock (expire-clock clock nil))))))))
+  #-(and sbcl sb-thread) nil)
+
 (defun check-deadline ()
   "At a safe point in the current thread, deliver an expired deadline awaiting delivery.
 Use the existing deadline and checker's timeout path, including a deadline held
@@ -312,7 +327,7 @@ during an outward fixture exit. Returns NIL when execution may continue."
   #+(and sbcl sb-thread)
   (when *timer-scopes*
     (with-timer-bookkeeping
-      (let ((clock (earliest-active-clock *timer-scopes* :include-held t)))
+      (let ((clock (earliest-active-clock *timer-scopes* :states '(:armed :held))))
         (when (and clock (<= (deadline-clock-deadline clock) (get-internal-real-time)))
           (expire-clock clock nil)))))
   nil)

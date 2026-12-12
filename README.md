@@ -6,7 +6,7 @@
 An executable semantic IR and property framework for Common Lisp programs,
 designed for both humans and LLM coding agents.
 
-**cl-spec 1.1.1.** The [1.x compatibility policy](docs/compatibility.md)
+**cl-spec 1.2.0 (in preparation).** The [1.x compatibility policy](docs/compatibility.md)
 defines the supported API, data formats, and replay guarantees.
 
 Normalization, validation, structured explain,
@@ -79,12 +79,24 @@ backend into `cl-spec:*generator-backend*`.
 
 ## Installation
 
-Clone the release tag and start a fresh Lisp session in the checkout.
+For the published release, clone the tag and use the
+[1.1.1 documentation](https://github.com/masatoi/cl-spec/blob/v1.1.1/README.md).
 
 ```sh
 git clone --branch v1.1.1 https://github.com/masatoi/cl-spec.git
 cd cl-spec
 ```
+
+For the features described here, including named conditions, the law declaration
+macros, the `describe-*` views and Markdown export, clone the development branch
+instead. See the [1.2.0 changes](CHANGELOG.md) for migration details.
+
+```sh
+git clone --branch main https://github.com/masatoi/cl-spec.git
+cd cl-spec
+```
+
+Start a fresh Lisp session in the checkout.
 
 The core requires ASDF.
 
@@ -100,7 +112,7 @@ For generation and shrinking, install `check-it` and load
 
 | Runtime on Linux | CI runs |
 |---|---|
-| SBCL 2.5.0 | Full suite, including generation, shrinking, integer seed replay, and instrumentation |
+| SBCL 2.1.10 and 2.5.0 | Full suite, including generation, shrinking, integer seed replay, and instrumentation |
 | Clozure CL 1.12.2 | Core load, range validation, and a direct multiple-value contract check |
 | CLISP | Real-range checks in default and ANSI modes |
 | ECL | Function-spec case-guard regressions |
@@ -1301,10 +1313,17 @@ If the exit leaves the clock's scope, a deadline that elapsed during the hook
 allows rollback to finish and the original transfer to reach the caller.
 A deadline still in the future stays armed. It can expire during later
 application rollback or after that rollback redirects control into the run.
-If the deadline has already expired and rollback replaces the outward exit with
-a second exit caught inside the run, use an explicit checkpoint at the point
-where property work resumes. The runner holds the expired deadline during the
-outward unwind so the original transfer can complete.
+If the deadline has already expired, the runner holds it during the outward
+unwind so the original transfer can complete. When rollback redirects that exit
+back into a generated `defproperty` predicate, the predicate checks between
+top-level body forms for deadlines held since entry, including deadlines of
+enclosing runs. For example, if a top-level `catch`
+returns after the redirect, the next form will not start. Recompile existing
+`defproperty` declarations to enable these checks.
+
+Use an explicit checkpoint when work resumes inside a single form, such as
+another iteration of a loop, or in a hand-written predicate. A direct call to
+a predicate during rollback leaves the enclosing property's held deadline alone.
 
 `with-deadline-checkpoint` evaluates its body, checks the earliest applicable
 deadline on return, and preserves all values if execution can continue.
