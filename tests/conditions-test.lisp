@@ -26,6 +26,7 @@
                 #:unsupported-seed
                 #:invalid-argument
                 #:invalid-argument-argument
+                #:invalid-argument-reason
                 #:unknown-function-spec
                 #:invalid-generated-arguments
                 #:generation-budget-exhausted
@@ -360,7 +361,8 @@ compile this file rather than let the call reach the entry point."
 
 (defun conditions-carrying (datum)
   "Return a condition of every report-bearing class that prints DATUM."
-  (list (make-condition 'unknown-spec :name datum)
+  (list (refusal-of (lambda () (apply #'run-property 'unknown-property (list datum t))))
+        (make-condition 'unknown-spec :name datum)
         (make-condition 'unknown-property :name datum)
         (make-condition 'unknown-function-spec :name datum)
         (make-condition 'not-implemented :operator datum)
@@ -424,8 +426,9 @@ compile this file rather than let the call reach the entry point."
 (deftest an-unknown-keyword-report-names-it-once-and-lists-what-is-taken
   (let* ((condition (refusal-of (lambda () (run-property 'unknown-property :trial 50))))
          (report (princ-to-string condition)))
+    (testing "the condition is an INVALID-ARGUMENT itself, the class a failure identity records"
+      (ok (eq 'invalid-argument (type-of condition))))
     (testing "the condition still reads as a type error over the accepted keywords"
-      (ok (typep condition 'invalid-argument))
       (ok (eq :trial (type-error-datum condition)))
       (ok (eq :trial (invalid-argument-argument condition)))
       (ok (equal '(member :profile :seed :options :registry)
@@ -436,6 +439,7 @@ compile this file rather than let the call reach the entry point."
       (ok (search "(:PROFILE :SEED :OPTIONS :REGISTRY)" report))
       (ok (not (search "MEMBER" report))))
     (testing "a keyword with no advice of its own gets none"
+      (ok (null (invalid-argument-reason condition)))
       (ok (not (search "DEFPROPERTY" report))))))
 
 (declaim (notinline line-broken-keyword-arguments))

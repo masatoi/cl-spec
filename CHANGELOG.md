@@ -25,10 +25,10 @@
 - Reword the report for a keyword argument an entry point does not take. It
   read `RUN-PROPERTY was given :TRIAL as :TRIAL, which is not of type (MEMBER
   ...)`, and now reads `RUN-PROPERTY does not accept the keyword argument
-  :TRIAL, only (:PROFILE :SEED :OPTIONS :REGISTRY)`. The condition is still an
-  `invalid-argument` with the same operator, argument, datum and expected type.
-  Its `invalid-argument-reason` is now NIL unless the entry point has advice
-  for that keyword.
+  :TRIAL, only (:PROFILE :SEED :OPTIONS :REGISTRY)`. The condition class and
+  its operator, argument, datum and expected type are unchanged, so a recorded
+  failure identity stays the same. Its `invalid-argument-reason` is now NIL
+  unless the entry point has advice for that keyword.
 
 ## v1.2.0
 

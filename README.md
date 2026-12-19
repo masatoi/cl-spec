@@ -762,6 +762,8 @@ default of 100 trials unless its `defproperty` declares a count per profile:
 (cl-spec:defproperty addition-preserves-order
     ((x positive-integer)
      (y positive-integer))
+  (:about +)
+  (:kind :monotonicity)
   (:trials (:smoke 10 :normal 200 :extended 2000))
   (> (+ x y) x))
 
