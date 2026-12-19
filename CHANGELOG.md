@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- Draw numeric ranges with one open end from a wider span. Such a range drew
+  only within `max(|bound|, size)` of its bound: `(range real 100 *)` stayed
+  between 100 and 200, and `(range integer -100 *)` never produced a positive
+  number, so a fault that needs one passed with every seed. Each value now
+  multiplies that span by 1, 2, 4 or 8, chosen with equal probability. About
+  half of the values stay in the former window and the rest reach up to eight
+  times as far, on both sides of zero when the range contains it. This applies
+  to integer, real, fixnum, rational and float ranges, including
+  `(type (single-float 100.0 *))`. A seed now draws different values from
+  these ranges than it did in v1.2.0.
+  [Issue #89](https://github.com/masatoi/cl-spec/issues/89)
+- Shrink a failure from a one-sided integer range by a search towards zero
+  inside the range. A range that contains zero could not shrink to a value
+  whose magnitude was 12 or more and reported the original draw instead.
+
 ## v1.2.0
 
 - After fixture rollback redirects an outward exit back into a property,

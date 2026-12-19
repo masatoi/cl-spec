@@ -93,6 +93,7 @@
   (:import-from #:cl-spec/tests/main-test)
   (:import-from #:cl-spec/tests/api-docs-test)
   (:import-from #:cl-spec/tests/backends/check-it-test)
+  (:import-from #:cl-spec/tests/backends/one-sided-range-test)
   (:import-from #:cl-spec/tests/backends/real-range-test)
   (:import-from #:cl-spec/tests/backends/type-generator-test)
   (:import-from #:cl-spec/tests/backends/plist-generator-test)

@@ -13,7 +13,8 @@
   (:import-from #:cl-spec/src/backends/check-it-numbers
                 #:float-type-p #:compound-numeric-interval #:interval-endpoint
                 #:+default-type-size+ #:relative-numeric-bounds #:float-range-generator
-                #:rational-range-generator #:make-shrinking-number-generator)
+                #:rational-range-generator #:make-shrinking-number-generator
+                #:one-sided-span-factor)
   (:import-from #:check-it
                 #:generator
                 #:generate
@@ -578,28 +579,46 @@ this one value and no other generator of the run."))
   (let ((*size* (max *size* (widened-generator-minimum-size generator))))
     (call-next-method)))
 
-(defun shifted-integer-generator (offset lower-limit upper-limit)
-  "Return a generator drawing from check-it's [LOWER-LIMIT, UPPER-LIMIT] plus OFFSET.
+(defclass one-sided-integer-generator (generator)
+  ((bound :initarg :bound :reader one-sided-bound)
+   (direction :initarg :direction :reader one-sided-direction)
+   (span :initarg :span :initform nil :reader one-sided-span)
+   (limit :initarg :limit :initform nil :reader one-sided-limit))
+  (:documentation "Draw integers on one side of BOUND: above it when DIRECTION is 1, below when -1.
 
-One of the limits is zero and the other check-it's open marker *, so the draw is
-[0, S] or [-S, 0] with S = max(|OFFSET|, *SIZE*): a bound far from zero still
-yields values that differ in proportion to it, as a one-sided real range does.
-Handing check-it the bound itself instead made it draw from
-[min(|bound|, *SIZE*), *SIZE*], a single value once *SIZE* had been raised to
-|bound| (issue #77). The size is widened for this draw only.
-Shrinking uses the magnitude of the shifted value if the range crosses zero."
-  (let ((source (make-instance 'widened-generator
-                               :minimum-size (abs offset)
-                               :mapping (lambda (value) (+ value offset))
-                               :sub-generators
-                               (list (make-instance 'int-generator
-                                                    :lower-limit lower-limit
-                                                    :upper-limit upper-limit))))
-        (lower (when (eql lower-limit 0) offset))
-        (upper (when (eql upper-limit 0) offset)))
-    (if (or (and lower (minusp lower)) (and upper (plusp upper)))
-        (make-shrinking-number-generator (lambda () (generate source)) lower upper #'truncate)
-        source)))
+A draw lies within a reach of BOUND.  The reach is S times ONE-SIDED-SPAN-FACTOR,
+drawn afresh for each value, where S is SPAN, or max(|BOUND|, CHECK-IT:*SIZE*)
+without one: a bound far from zero still yields values that differ in proportion
+to it, most of them within S of the bound and the rest up to eight times as far,
+which takes a range that contains zero across it.  LIMIT, when given, is the
+largest reach allowed.  The draw does not go through check-it's INT-GENERATOR,
+which clamps a bound to *SIZE* and so drew a single value once *SIZE* had been
+raised to |BOUND| (issue #77), and it leaves *SIZE* as other generators see it."))
+
+(defmethod generate ((generator one-sided-integer-generator))
+  "Draw GENERATOR's bound plus a step away from it, within the reach of this draw."
+  (let* ((bound (one-sided-bound generator))
+         (limit (one-sided-limit generator))
+         (reach (* (one-sided-span-factor)
+                   (or (one-sided-span generator) (max *size* (abs bound))))))
+    (+ bound (* (one-sided-direction generator)
+                (random (1+ (if limit (min limit reach) reach)))))))
+
+(defmethod regenerate ((generator one-sided-integer-generator))
+  (cached-value generator))
+
+(defmethod shrink ((generator one-sided-integer-generator) test)
+  "Search towards zero for the integer of least magnitude that still fails TEST.
+
+A candidate beyond the bound counts as passing, so the search turns back before
+it, as check-it's own bounded integers do."
+  (let ((bound (one-sided-bound generator))
+        (direction (one-sided-direction generator)))
+    (setf (cached-value generator)
+          (shrink (cached-value generator)
+                  (lambda (candidate)
+                    (or (minusp (* direction (- candidate bound)))
+                        (funcall test candidate)))))))
 
 (defun range-width (minimum maximum spec)
   "Return the finite width of the interval in a format that can represent it."
@@ -634,13 +653,18 @@ zero width and overflowed beyond single-float range (issues #60 and #76).  Every
 shape is therefore drawn as a unit draw scaled by SCALED-REAL-GENERATOR, which
 depends on neither:
   - finite/finite: LOWER plus [0, 1) of the width;
-  - LOWER/*: LOWER plus [0, 1) of max(|LOWER|, *SIZE*), and * /UPPER its mirror
-    image, so a bound far from zero still yields values that differ;
+  - LOWER/*: LOWER plus [0, 1) of max(|LOWER|, *SIZE*) times ONE-SIDED-SPAN-FACTOR,
+    and * /UPPER its mirror image, so a bound far from zero still yields values
+    that differ and a range that contains zero yields both signs;
   - * / *: [-1, 1) of *SIZE*, as check-it's own unbounded REAL draws.
 A real range draws without raising *SIZE*, so it neither needs nor inflates the
 size other generators see.  A bound or width beyond double-float range cannot be
 drawn near and is refused as :RANGE-TOO-WIDE."
-  (flet ((too-wide (reason)
+  (flet ((one-sided-reach (bound)
+           ;; Exact, since doubling a float bound near its format's limit overflows.
+           ;; SCALED-REAL-GENERATOR then limits the reach to the headroom left.
+           (lambda () (* (one-sided-span-factor) (rational (max (abs bound) *size*)))))
+         (too-wide (reason)
            (error 'generator-unavailable :spec spec :kind :range-too-wide :reason reason))
          (shrinkable (source)
            (make-shrinking-number-generator (lambda () (generate source))
@@ -653,10 +677,9 @@ drawn near and is refused as :RANGE-TOO-WIDE."
       ((and (eq lower '*) (eq upper '*))
        (shrinkable (scaled-real-generator 0 (lambda () *size*) :symmetric-p t)))
       ((eq upper '*)
-       (shrinkable (scaled-real-generator lower (lambda () (max (abs lower) *size*))
-                                          :minimum lower)))
+       (shrinkable (scaled-real-generator lower (one-sided-reach lower) :minimum lower)))
       ((eq lower '*)
-       (shrinkable (scaled-real-generator upper (lambda () (max (abs upper) *size*))
+       (shrinkable (scaled-real-generator upper (one-sided-reach upper)
                                           :direction -1 :maximum upper)))
       ((= lower upper)
        lower)
@@ -705,22 +728,32 @@ drawn near and is refused as :RANGE-TOO-WIDE."
            (values low high (empty-type-interval-p low high))))))))
 
 (defun bounded-fixnum-generator (lower upper spec)
-  "Draw from the intersection with FIXNUM without widening the size of other arguments."
+  "Draw from the intersection with FIXNUM without widening the size of other arguments.
+
+A range with one bound draws as a ONE-SIDED-INTEGER-GENERATOR, from a span that
+does not follow CHECK-IT:*SIZE* and with a reach that stays among the fixnums."
   (multiple-value-bind (start end) (relative-numeric-bounds lower upper)
     (let ((minimum (max start most-negative-fixnum))
           (maximum (min end most-positive-fixnum)))
-      (cond
-        ((> minimum maximum)
-         (error 'generator-unavailable :spec spec :kind :empty-domain
-                :reason "no fixnum lies between the range's endpoints"))
-        ((= minimum maximum) minimum)
-        (t
-         (make-instance 'widened-generator
-                        :minimum-size (max (abs minimum) (abs maximum))
-                        :mapping #'identity
-                        :sub-generators (list (make-instance 'int-generator
-                                                             :lower-limit minimum
-                                                             :upper-limit maximum))))))))
+      (flet ((one-sided (bound direction declared)
+               (make-instance 'one-sided-integer-generator
+                              :bound bound :direction direction
+                              :span (max (abs declared) +default-type-size+)
+                              :limit (- maximum minimum))))
+        (cond
+          ((> minimum maximum)
+           (error 'generator-unavailable :spec spec :kind :empty-domain
+                  :reason "no fixnum lies between the range's endpoints"))
+          ((= minimum maximum) minimum)
+          ((and lower (null upper)) (one-sided minimum 1 lower))
+          ((and upper (null lower)) (one-sided maximum -1 upper))
+          (t
+           (make-instance 'widened-generator
+                          :minimum-size (max (abs minimum) (abs maximum))
+                          :mapping #'identity
+                          :sub-generators (list (make-instance 'int-generator
+                                                               :lower-limit minimum
+                                                               :upper-limit maximum)))))))))
 
 (defun bounded-float-generator (base-type minimum maximum spec)
   "Resolve infinite endpoints, then draw within the finite portion of a float interval."
@@ -753,8 +786,10 @@ drawn near and is refused as :RANGE-TOO-WIDE."
       (case base-type
         (integer
          (cond ((and (null lower) (null upper)) (make-instance 'int-generator))
-               ((null upper) (shifted-integer-generator lower 0 '*))
-               ((null lower) (shifted-integer-generator upper '* 0))
+               ((null upper)
+                (make-instance 'one-sided-integer-generator :bound lower :direction 1))
+               ((null lower)
+                (make-instance 'one-sided-integer-generator :bound upper :direction -1))
                (t
                 ;; Check-it clamps both finite bounds to *SIZE*.
                 (setf *required-size* (max *required-size* (abs lower) (abs upper)))
