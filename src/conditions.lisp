@@ -7,7 +7,8 @@
 (defpackage #:cl-spec/src/conditions
   (:use #:cl)
   (:import-from #:cl-spec/src/utils/printing
-                #:with-bounded-printing #:abbreviate-for-print #:condition-report-text)
+                #:with-bounded-printing #:abbreviate-for-print #:one-line-text
+                #:condition-report-text)
   (:export #:invalid-backend-result
            #:invalid-backend-result-reason
            #:cl-spec-error
@@ -249,14 +250,7 @@ or NIL."))
                                 type-clause
                                 (abbreviate-for-print (invalid-argument-reason condition)))))
                  ;; Even without pretty printing, data can contain literal line breaks.
-                 (write-string
-                  (nsubstitute-if
-                   #\Space (lambda (character)
-                             (let ((code (char-code character)))
-                               (or (char= character #\Newline)
-                                   (< code 32) (member code '(127 133 8232 8233)))))
-                   report)
-                  stream)))))
+                 (write-string (one-line-text report) stream)))))
   (:documentation "Signalled when a public operator refuses an argument.
 
 Inherits from both roots, as UNBOUND-TARGET does: a caller trapping the framework

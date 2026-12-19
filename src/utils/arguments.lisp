@@ -2,8 +2,14 @@
 
 (defpackage #:cl-spec/src/utils/arguments
   (:use #:cl)
-  (:import-from #:cl-spec/src/conditions #:invalid-argument)
+  (:import-from #:cl-spec/src/conditions
+                #:invalid-argument
+                #:invalid-argument-operator
+                #:invalid-argument-argument
+                #:invalid-argument-reason)
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
+  (:import-from #:cl-spec/src/utils/printing
+                #:with-bounded-printing #:abbreviate-for-print #:one-line-text)
   (:export #:check-argument
            #:check-keyword-arguments
            #:run-options-p
@@ -21,20 +27,45 @@ VALUE was passed as, so the refusal says which one was wrong."
       (error 'invalid-argument :datum value :expected-type type
                                :operator operator :argument argument)))
 
-(defun check-keyword-arguments (arguments allowed operator)
+(define-condition unknown-keyword-argument (invalid-argument)
+  ()
+  (:report (lambda (condition stream)
+             (with-bounded-printing (:one-line t)
+               (let ((expected-type (type-error-expected-type condition)))
+                 (write-string
+                  (one-line-text
+                   (format nil "~S does not accept the keyword argument ~S~@[, only ~S~]~@[: ~A~]."
+                           (abbreviate-for-print (invalid-argument-operator condition))
+                           (abbreviate-for-print (invalid-argument-argument condition))
+                           (and (typep expected-type '(cons (eql member) cons))
+                                (abbreviate-for-print (rest expected-type)))
+                           (abbreviate-for-print (invalid-argument-reason condition))))
+                  stream)))))
+  (:documentation "Signalled when a public operator is given a keyword argument it does not take.
+
+It is an INVALID-ARGUMENT and callers handle it as one.  The class exists only to
+give this refusal its own report: the refused keyword is both the datum and the
+parameter name, so the general report would name it twice.  The expected type is
+(MEMBER ...) over the keywords the operator takes, and the reason is the
+operator's advice for that keyword, or NIL."))
+
+(defun check-keyword-arguments (arguments allowed operator &optional advice)
   "Return ARGUMENTS after refusing any keyword in it that is not in ALLOWED.
 
 ARGUMENTS is the keyword tail an entry point received through &REST; the entry
 point declares &ALLOW-OTHER-KEYS so that a misspelt keyword reaches this check
 rather than failing in the Lisp's own argument parsing with a condition outside
 CL-SPEC-ERROR (issue #79).  :ALLOW-OTHER-KEYS itself is accepted, as Common Lisp
-accepts it for every function with keyword parameters."
+accepts it for every function with keyword parameters.
+
+ADVICE is an alist from a keyword callers are known to try to the reason its
+refusal reports, such as where the setting it stands for is made instead."
   (loop for (key) on arguments by #'cddr
         unless (or (member key allowed) (eq key :allow-other-keys))
-          do (error 'invalid-argument
+          do (error 'unknown-keyword-argument
                     :operator operator :argument key :datum key
                     :expected-type `(member ,@allowed)
-                    :reason "it is not a keyword argument of this operator"))
+                    :reason (cdr (assoc key advice))))
   arguments)
 
 (defparameter +runner-owned-options+ '(:trials :registry)

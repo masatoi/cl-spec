@@ -409,10 +409,53 @@ compile this file rather than let the call reach the entry point."
     (ok (typep condition 'invalid-argument))
     (ok (eq (type-error-datum condition) option))
     (ok (eq (invalid-argument-argument condition) option))
-    (ok (search "(MEMBER :PROFILE :SEED :OPTIONS :REGISTRY)" report))
-    (ok (search "it is not a keyword argument of this operator" report))
+    (ok (search "(:PROFILE :SEED :OPTIONS :REGISTRY)" report))
     (ok (not (search (symbol-name option) report)))
     (ok (search "#<SYMBOL whose name has 1100 characters" report))))
+
+(defun occurrences (needle text)
+  "Return how many times NEEDLE occurs in TEXT, scanning left to right without overlap."
+  (loop with start = 0
+        for position = (search needle text :start2 start)
+        while position
+        count t
+        do (setf start (+ position (length needle)))))
+
+(deftest an-unknown-keyword-report-names-it-once-and-lists-what-is-taken
+  (let* ((condition (refusal-of (lambda () (run-property 'unknown-property :trial 50))))
+         (report (princ-to-string condition)))
+    (testing "the condition still reads as a type error over the accepted keywords"
+      (ok (typep condition 'invalid-argument))
+      (ok (eq :trial (type-error-datum condition)))
+      (ok (eq :trial (invalid-argument-argument condition)))
+      (ok (equal '(member :profile :seed :options :registry)
+                 (type-error-expected-type condition))))
+    (testing "the report names the refused keyword once"
+      (ok (= 1 (occurrences ":TRIAL" report))))
+    (testing "the report lists the keywords the operator takes"
+      (ok (search "(:PROFILE :SEED :OPTIONS :REGISTRY)" report))
+      (ok (not (search "MEMBER" report))))
+    (testing "a keyword with no advice of its own gets none"
+      (ok (not (search "DEFPROPERTY" report))))))
+
+(declaim (notinline line-broken-keyword-arguments))
+
+(defun line-broken-keyword-arguments ()
+  "Return a keyword tail whose key is a string holding a line break, built at run time.
+
+The compiler refuses a call it can see passing a string where a keyword belongs."
+  (list (format nil "one~%two") t))
+
+(deftest an-unknown-keyword-report-is-one-line
+  ;; Any object can stand where a keyword belongs, a string with a line break included.
+  (let* ((arguments (line-broken-keyword-arguments))
+         (condition (refusal-of (lambda () (apply #'run-property 'unknown-property arguments))))
+         (report (princ-to-string condition)))
+    (ok (typep condition 'invalid-argument))
+    (ok (eq (first arguments) (invalid-argument-argument condition)))
+    (ok (search "one" report))
+    (ok (search "two" report))
+    (ok (not (find #\Newline report)))))
 
 (deftest an-invalid-argument-report-abbreviates-the-operator-expected-type-and-reason
   (let* ((operator (make-symbol (make-string 1101 :initial-element #\X)))

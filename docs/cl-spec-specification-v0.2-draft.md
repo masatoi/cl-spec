@@ -2715,6 +2715,12 @@ cl-specが定義するerror conditionは、すべて`cl-spec-error`を継承す�
   名前で引く`definition-digest`の`:entity-kind`、`instrument-function`のoptions
   （`:registry`と`:scopes`だけ）。`recheck-counterexample`はこれらを`:contract-error`として
   記録しない。
+- 受け付けないkeyword引数（`run-property`、`run-properties`、`replay-property`、
+  `check-function`、`check-function-with-examples`、`check-call`、`check-fixture`、
+  `check-contracts`、`check-state-machine`、`export-specification`）：argumentとdatumが
+  そのkeyword、期待する型が受け付けるkeywordの`(member ...)`である。reportは拒否した
+  keywordと受け付けるkeywordの一覧を示す。入口がそのkeywordへの案内を持つときは
+  `invalid-argument-reason`に入る（§33の`:trials`）。
 
 `generator-unavailable`は、拒否した最も内側のspecを`generator-unavailable-spec`に持つ。
 加えて次の2つを持つ。
@@ -3247,6 +3253,12 @@ profileはこの4つに限る。`:trials`表がほかのキーを持つと`defpr
 backendの既定試行数を使う。綴り誤りが既定試行数に黙って置き換わらないための制限である。
 
 のように指定可能にする。
+
+`run-property`・`run-properties`・`replay-property`は試行数を引数で受け取らない。試行数は
+propertyの`:trials`表が決め、実行側は`:profile`でその項目を選ぶ（省略時は`:normal`、
+resultを`:seed`に渡したときはそのresultのprofile）。
+`check-function`と同じつもりでこれらに`:trials`を渡すと`invalid-argument`（argument
+`:trials`）になり、`invalid-argument-reason`が`defproperty`の`:trials`節と`:profile`を案内する。
 
 CIでは、
 

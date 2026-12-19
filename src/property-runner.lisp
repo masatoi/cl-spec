@@ -401,6 +401,17 @@ table leaves this profile out, never that the profile was misspelled."
   "Return PROFILE when it is NIL or a §33 profile, else signal INVALID-ARGUMENT for OPERATOR."
   (check-argument profile `(or null (member ,@+trial-profiles+)) operator :profile))
 
+(defparameter +trials-argument-advice+
+  (list (cons :trials
+              (format nil "a property takes its trial count from the ~
+                           (:TRIALS (<profile> <count> ...)) clause of its DEFPROPERTY, ~
+                           and :PROFILE selects the entry")))
+  "Advice a property runner reports when it is given :TRIALS (issue #43).
+
+CHECK-FUNCTION takes its trial budget as :TRIALS, so a caller tries the same
+keyword on a property.  A property declares its counts per profile instead (§33),
+which RESOLVE-TRIALS reads.")
+
 (defun check-replayed-result (seed-result entity-kind name operator)
   "Refuse SEED-RESULT unless it is a result of the ENTITY-KIND definition NAME.
 
@@ -719,12 +730,17 @@ backend. :TIMEOUT and :TRIAL-TIMEOUT in OPTIONS are wall clock limits in seconds
 and OPTIONS inherit their saved values. An explicit NIL selects profile
 :NORMAL or the empty option list.
 
+There is no :TRIALS argument, which CHECK-FUNCTION has.  A property declares its
+counts itself, as (:TRIALS (<profile> <count> ...)) in DEFPROPERTY, and a profile
+that table leaves out runs the backend's default count.  A keyword argument
+other than PROFILE, SEED, OPTIONS and REGISTRY signals INVALID-ARGUMENT.
+
 A PROPERTY-RESULT supplied as SEED asks to re-apply a past run.  A property
 whose definition declares state constraints without a fixture refuses that with
 UNSUPPORTED-STATEFUL-OPERATION before generation, capture or the target, because
 nothing restores its state.  An integer SEED starts a new run and stays allowed."
   (check-keyword-arguments keyword-arguments '(:profile :seed :options :registry)
-                           'run-property)
+                           'run-property +trials-argument-advice+)
   (check-argument property-designator '(or symbol property) 'run-property
                   :property-designator)
   (check-argument seed '(or null property-result (integer 0 *)) 'run-property :seed)
@@ -745,8 +761,12 @@ nothing restores its state.  An integer SEED starts a new run and stays allowed.
 
 Each run draws its own seed, so one failure can be replayed without re-running
 the others.  PROFILE must be NIL or one of +TRIAL-PROFILES+; any other value
-signals INVALID-ARGUMENT before the first property runs."
-  (check-keyword-arguments keyword-arguments '(:profile :options :registry) 'run-properties)
+signals INVALID-ARGUMENT before the first property runs.  PROFILE selects each
+property's trial count as in RUN-PROPERTY, and there is no :TRIALS argument here
+either: a keyword argument other than PROFILE, OPTIONS and REGISTRY signals
+INVALID-ARGUMENT."
+  (check-keyword-arguments keyword-arguments '(:profile :options :registry) 'run-properties
+                           +trials-argument-advice+)
   (check-argument property-designators '(satisfies finite-list-p) 'run-properties
                   :property-designators)
   (check-profile profile 'run-properties)
@@ -773,7 +793,9 @@ PROFILE is not supplied -- so the recommended spelling, passing the result with
 no :PROFILE, is faithful. An explicitly supplied PROFILE always wins over the
 result's for stateless properties. Fixture results require an unchanged budget. An
 integer SEED carries no profile, so that spelling still requires the caller to
-supply a matching PROFILE.
+supply a matching PROFILE.  There is no :TRIALS argument, because the profile
+decides the count: a keyword argument other than PROFILE, OPTIONS and REGISTRY
+signals INVALID-ARGUMENT.
 
 SEED must be a property-result or a non-negative integer, or an error is
 signalled.
@@ -782,7 +804,8 @@ Passing a PROPERTY-RESULT asks to re-apply that past run.  A property whose
 definition declares state constraints without a fixture refuses that, before the seed is
 extracted, with UNSUPPORTED-STATEFUL-OPERATION: nothing restores its state.  An
 integer SEED starts a new run and stays allowed."
-  (check-keyword-arguments keyword-arguments '(:profile :options :registry) 'replay-property)
+  (check-keyword-arguments keyword-arguments '(:profile :options :registry) 'replay-property
+                           +trials-argument-advice+)
   (check-argument seed '(or property-result (integer 0 *)) 'replay-property :seed)
   (check-profile profile 'replay-property)
   (check-run-options options 'replay-property)

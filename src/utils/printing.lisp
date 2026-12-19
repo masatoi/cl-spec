@@ -4,6 +4,7 @@
   (:use #:cl)
   (:export #:with-bounded-printing
            #:abbreviate-for-print
+           #:one-line-text
            #:condition-report-text
            #:reportable-condition))
 
@@ -167,6 +168,20 @@ returned as it is.  Call it within WITH-BOUNDED-PRINTING, which sets the limits.
                              (aref vector index)))))))
       (let ((result (walk value 0)))
         (if changed result value)))))
+
+(defun one-line-text (text)
+  "Return TEXT with every line break and control character replaced by a space.
+
+A report prints data in the middle of a sentence.  Turning the pretty printer off
+keeps the printer from breaking the line, but a string or a symbol name can still
+hold a line break of its own."
+  (substitute-if #\Space
+                 (lambda (character)
+                   (let ((code (char-code character)))
+                     (or (char= character #\Newline)
+                         (< code 32)
+                         (member code '(127 133 8232 8233)))))
+                 text))
 
 (defun truncate-text (text limit)
   "Return TEXT, cut to LIMIT characters with a note of how many were dropped."

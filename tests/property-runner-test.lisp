@@ -343,6 +343,30 @@ exactly as before this fix"
       (ok (eq :profile (refused-profile-argument
                         (lambda () (replay-property 'profile-check 1 :profile :smok))))))))
 
+(deftest a-trials-argument-is-refused-with-where-the-count-comes-from
+  ;; CHECK-FUNCTION takes :TRIALS, so a caller tries it on a property runner too.
+  (with-fresh-registry
+    (let ((calls 0))
+      (cl-spec/src/dsl:defproperty counted-trials () (:trials (:normal 3)) (incf calls))
+      (loop for (operator run) in (list (list 'run-property
+                                              (lambda ()
+                                                (run-property 'counted-trials :trials 50)))
+                                        (list 'run-properties
+                                              (lambda ()
+                                                (run-properties '(counted-trials) :trials 50)))
+                                        (list 'replay-property
+                                              (lambda ()
+                                                (replay-property 'counted-trials 1 :trials 50))))
+            for condition = (handler-case (progn (funcall run) nil)
+                              (invalid-argument (condition) condition))
+            do (testing (format nil "~S refuses :TRIALS and points at the declaration" operator)
+                 (ok (and condition (eq :trials (invalid-argument-argument condition))))
+                 (ok (and condition (search "DEFPROPERTY" (princ-to-string condition))))))
+      (testing "no property ran"
+        (ok (zerop calls)))
+      (testing "the count the declaration names is the one that runs"
+        (ok (= 3 (property-result-trials (run-property 'counted-trials :seed 1))))))))
+
 (deftest an-unknown-profile-in-a-trials-table-is-refused-at-definition
   (with-fresh-registry
     (testing "DEFPROPERTY refuses a table key that is not a §33 profile"
