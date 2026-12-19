@@ -1359,7 +1359,9 @@ PROFILE is not supplied -- so the recommended spelling, passing the result with
 no :PROFILE, is faithful. An explicitly supplied PROFILE always wins over the
 result's for stateless properties. Fixture results require an unchanged budget. An
 integer SEED carries no profile, so that spelling still requires the caller to
-supply a matching PROFILE.
+supply a matching PROFILE.  There is no :TRIALS argument, because the profile
+decides the count: a keyword argument other than PROFILE, OPTIONS and REGISTRY
+signals INVALID-ARGUMENT.
 
 SEED must be a property-result or a non-negative integer, or an error is
 signalled.
@@ -1399,7 +1401,10 @@ Run each property in PROPERTY-DESIGNATORS and return the results in order.
 ```text
 Each run draws its own seed, so one failure can be replayed without re-running
 the others.  PROFILE must be NIL or one of +TRIAL-PROFILES+; any other value
-signals INVALID-ARGUMENT before the first property runs.
+signals INVALID-ARGUMENT before the first property runs.  PROFILE selects each
+property's trial count as in RUN-PROPERTY, and there is no :TRIALS argument here
+either: a keyword argument other than PROFILE, OPTIONS and REGISTRY signals
+INVALID-ARGUMENT.
 ```
 
 <a name="run-property"></a>
@@ -1417,6 +1422,11 @@ backend. :TIMEOUT and :TRIAL-TIMEOUT in OPTIONS are wall clock limits in seconds
 :CLEANUP-TIMEOUT caps fixture cleanup. With a result as SEED, omitted PROFILE
 and OPTIONS inherit their saved values. An explicit NIL selects profile
 :NORMAL or the empty option list.
+
+There is no :TRIALS argument, which CHECK-FUNCTION has.  A property declares its
+counts itself, as (:TRIALS (<profile> <count> ...)) in DEFPROPERTY, and a profile
+that table leaves out runs the backend's default count.  A keyword argument
+other than PROFILE, SEED, OPTIONS and REGISTRY signals INVALID-ARGUMENT.
 
 A PROPERTY-RESULT supplied as SEED asks to re-apply a past run.  A property
 whose definition declares state constraints without a fixture refuses that with
@@ -3319,6 +3329,12 @@ through CL-SPEC-ERROR (§21) catches it, and a caller who wrote the standard
 TYPE-ERROR handler still reads TYPE-ERROR-DATUM and TYPE-ERROR-EXPECTED-TYPE.
 The expected type defaults to T for refusals described by REASON alone.
 OPERATOR and ARGUMENT say which call and which parameter were refused.
+
+A keyword argument the operator does not take is refused as this same class, so
+that a failure identity, which records the class, does not depend on whether a
+value or a keyword was refused.  ARGUMENT and the datum are then both that
+keyword, the expected type is (MEMBER ...) over the keywords the operator takes,
+and the report has its own wording.
 ```
 
 <a name="invalid-backend-result"></a>
