@@ -7,7 +7,8 @@
 (defpackage #:cl-spec/src/conditions
   (:use #:cl)
   (:import-from #:cl-spec/src/utils/printing
-                #:with-bounded-printing #:abbreviate-for-print #:condition-report-text)
+                #:with-bounded-printing #:abbreviate-for-print #:one-line-text
+                #:condition-report-text)
   (:export #:invalid-backend-result
            #:invalid-backend-result-reason
            #:cl-spec-error
@@ -233,37 +234,60 @@ standard handler keeps it."))
            :initform nil
            :reader invalid-argument-reason
            :documentation "Why the value was refused when its type alone does not say,
-or NIL."))
+or NIL.")
+   (unknown-keyword-p :initarg :unknown-keyword-p
+                      :initform nil
+                      :reader invalid-argument-unknown-keyword-p
+                      :documentation "True when the operator takes no keyword argument named
+ARGUMENT, rather than a parameter of that name given a bad value."))
   (:default-initargs :expected-type t)
   (:report (lambda (condition stream)
              (with-bounded-printing (:one-line t)
-               (let* ((expected-type (type-error-expected-type condition))
-                      (type-clause (unless (eq expected-type t)
-                                     (format nil ", which is not of type ~S"
-                                             (abbreviate-for-print expected-type))))
-                      (report
-                        (format nil "~S was given ~S as ~S~@[~A~]~@[: ~A~]."
-                                (abbreviate-for-print (invalid-argument-operator condition))
-                                (abbreviate-for-print (type-error-datum condition))
-                                (abbreviate-for-print (invalid-argument-argument condition))
-                                type-clause
-                                (abbreviate-for-print (invalid-argument-reason condition)))))
-                 ;; Even without pretty printing, data can contain literal line breaks.
-                 (write-string
-                  (nsubstitute-if
-                   #\Space (lambda (character)
-                             (let ((code (char-code character)))
-                               (or (char= character #\Newline)
-                                   (< code 32) (member code '(127 133 8232 8233)))))
-                   report)
-                  stream)))))
+               ;; Even without pretty printing, data can contain literal line breaks.
+               (write-string (one-line-text (if (invalid-argument-unknown-keyword-p condition)
+                                                (unknown-keyword-report condition)
+                                                (refused-value-report condition)))
+                             stream))))
   (:documentation "Signalled when a public operator refuses an argument.
 
 Inherits from both roots, as UNBOUND-TARGET does: a caller trapping the framework
 through CL-SPEC-ERROR (§21) catches it, and a caller who wrote the standard
 TYPE-ERROR handler still reads TYPE-ERROR-DATUM and TYPE-ERROR-EXPECTED-TYPE.
 The expected type defaults to T for refusals described by REASON alone.
-OPERATOR and ARGUMENT say which call and which parameter were refused."))
+OPERATOR and ARGUMENT say which call and which parameter were refused.
+
+A keyword argument the operator does not take is refused as this same class, so
+that a failure identity, which records the class, does not depend on whether a
+value or a keyword was refused.  ARGUMENT and the datum are then both that
+keyword, the expected type is (MEMBER ...) over the keywords the operator takes,
+and the report has its own wording."))
+
+(defun refused-value-report (condition)
+  "Return the report text of CONDITION, an INVALID-ARGUMENT for a parameter given a bad value.
+
+Call it within WITH-BOUNDED-PRINTING."
+  (let ((expected-type (type-error-expected-type condition)))
+    (format nil "~S was given ~S as ~S~@[~A~]~@[: ~A~]."
+            (abbreviate-for-print (invalid-argument-operator condition))
+            (abbreviate-for-print (type-error-datum condition))
+            (abbreviate-for-print (invalid-argument-argument condition))
+            (unless (eq expected-type t)
+              (format nil ", which is not of type ~S" (abbreviate-for-print expected-type)))
+            (abbreviate-for-print (invalid-argument-reason condition)))))
+
+(defun unknown-keyword-report (condition)
+  "Return the report text of CONDITION, an INVALID-ARGUMENT for a keyword its operator refuses.
+
+The refused keyword is both the datum and the parameter name, so the general
+wording would name it twice.  The keywords the operator takes are read from the
+(MEMBER ...) expected type.  Call it within WITH-BOUNDED-PRINTING."
+  (let ((expected-type (type-error-expected-type condition)))
+    (format nil "~S does not accept the keyword argument ~S~@[, only ~S~]~@[: ~A~]."
+            (abbreviate-for-print (invalid-argument-operator condition))
+            (abbreviate-for-print (invalid-argument-argument condition))
+            (and (typep expected-type '(cons (eql member) cons))
+                 (abbreviate-for-print (rest expected-type)))
+            (abbreviate-for-print (invalid-argument-reason condition)))))
 
 (define-condition no-generator-backend (cl-spec-error)
   ()

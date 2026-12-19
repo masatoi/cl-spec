@@ -304,6 +304,10 @@ the property was found. Because `:seed` is
 fixed, evaluating the same forms in the same environment reruns the same sequence
 of inputs.
 
+`run-property` has no argument for the number of trials. To run a different
+number, declare it in the property with a clause such as `(:trials (:normal 500))`,
+written where `(:about ...)` is.
+
 The relation recorded with `:about` can be looked up by function name.
 
 ```lisp

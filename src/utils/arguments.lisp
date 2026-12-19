@@ -21,20 +21,27 @@ VALUE was passed as, so the refusal says which one was wrong."
       (error 'invalid-argument :datum value :expected-type type
                                :operator operator :argument argument)))
 
-(defun check-keyword-arguments (arguments allowed operator)
+(defun check-keyword-arguments (arguments allowed operator &optional advice)
   "Return ARGUMENTS after refusing any keyword in it that is not in ALLOWED.
 
 ARGUMENTS is the keyword tail an entry point received through &REST; the entry
 point declares &ALLOW-OTHER-KEYS so that a misspelt keyword reaches this check
 rather than failing in the Lisp's own argument parsing with a condition outside
 CL-SPEC-ERROR (issue #79).  :ALLOW-OTHER-KEYS itself is accepted, as Common Lisp
-accepts it for every function with keyword parameters."
+accepts it for every function with keyword parameters.
+
+ADVICE is an alist from a keyword callers are known to try to the reason its
+refusal reports, such as where the setting it stands for is made instead.
+
+The refusal is an INVALID-ARGUMENT marked as an unknown keyword, which gives it
+that condition's report for a keyword the operator does not take."
   (loop for (key) on arguments by #'cddr
         unless (or (member key allowed) (eq key :allow-other-keys))
           do (error 'invalid-argument
                     :operator operator :argument key :datum key
                     :expected-type `(member ,@allowed)
-                    :reason "it is not a keyword argument of this operator"))
+                    :unknown-keyword-p t
+                    :reason (cdr (assoc key advice))))
   arguments)
 
 (defparameter +runner-owned-options+ '(:trials :registry)

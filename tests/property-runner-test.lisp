@@ -16,6 +16,7 @@
                 #:property-result-counterexample
                 #:property-result-shrunk-counterexample
                 #:property-result-condition
+                #:property-result-failure-signature
                 #:property-result-elapsed
                 #:run-property
                 #:run-properties
@@ -23,6 +24,7 @@
   (:import-from #:cl-spec/src/conditions
                 #:invalid-argument
                 #:invalid-argument-argument
+                #:invalid-argument-reason
                 #:invalid-property-form)
   (:import-from #:cl-spec/src/property #:property)
   (:import-from #:cl-spec/src/backends/check-it))
@@ -342,6 +344,52 @@ exactly as before this fix"
                         (lambda () (run-properties '(profile-check) :profile :smok)))))
       (ok (eq :profile (refused-profile-argument
                         (lambda () (replay-property 'profile-check 1 :profile :smok))))))))
+
+(deftest a-trials-argument-is-refused-with-where-the-count-comes-from
+  ;; CHECK-FUNCTION takes :TRIALS, so a caller tries it on a property runner too.
+  (with-fresh-registry
+    (let ((calls 0))
+      (cl-spec/src/dsl:defproperty counted-trials () (:trials (:normal 3)) (incf calls))
+      (loop for (operator run) in (list (list 'run-property
+                                              (lambda ()
+                                                (run-property 'counted-trials :trials 50)))
+                                        (list 'run-properties
+                                              (lambda ()
+                                                (run-properties '(counted-trials) :trials 50)))
+                                        (list 'replay-property
+                                              (lambda ()
+                                                (replay-property 'counted-trials 1 :trials 50))))
+            for condition = (handler-case (progn (funcall run) nil)
+                              (invalid-argument (condition) condition))
+            for reason = (and condition (invalid-argument-reason condition))
+            do (testing (format nil "~S refuses :TRIALS and points at the declaration" operator)
+                 (ok (and condition (eq :trials (invalid-argument-argument condition))))
+                 (ok (and (stringp reason)
+                          (search "DEFPROPERTY" reason)
+                          (search "(:TRIALS (" reason)
+                          (search ":PROFILE" reason)))
+                 (ok (and (stringp reason) (search reason (princ-to-string condition))))))
+      (testing "a refused keyword before or after an accepted one is refused the same way"
+        (ok (eq :trials (refused-profile-argument
+                         (lambda () (run-property 'counted-trials :seed 1 :trials 50)))))
+        (ok (eq :trials (refused-profile-argument
+                         (lambda () (run-property 'counted-trials :trials 50 :seed 1))))))
+      (testing "no property ran"
+        (ok (zerop calls)))
+      (testing "the count the declaration names is the one that runs"
+        (ok (= 3 (property-result-trials (run-property 'counted-trials :seed 1))))))))
+
+(deftest an-unknown-keyword-refusal-keeps-the-failure-identity-of-an-invalid-argument
+  ;; A failure identity records the class of the condition, and a saved
+  ;; counterexample is rechecked against it, so the refusal keeps that class.
+  (with-fresh-registry
+    (cl-spec/src/dsl:defproperty calls-a-runner ((n (range integer 1 3)))
+      (:trials (:normal 2))
+      (run-property 'no-such-property :trials n))
+    (let ((result (run-property 'calls-a-runner :seed 1)))
+      (ok (eq :error (property-result-status result)))
+      (ok (equal '(:property-condition invalid-argument)
+                 (property-result-failure-signature result))))))
 
 (deftest an-unknown-profile-in-a-trials-table-is-refused-at-definition
   (with-fresh-registry

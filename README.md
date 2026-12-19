@@ -755,6 +755,28 @@ The vertical slice from specification §67, working end to end:
 (cl-spec:run-property 'addition-preserves-order)
 ```
 
+`run-property` takes no `:trials` argument. A property runs the backend's
+default of 100 trials unless its `defproperty` declares a count per profile:
+
+```lisp
+(cl-spec:defproperty addition-preserves-order
+    ((x positive-integer)
+     (y positive-integer))
+  (:about +)
+  (:kind :monotonicity)
+  (:trials (:smoke 10 :normal 200 :extended 2000))
+  (> (+ x y) x))
+
+(cl-spec:run-property 'addition-preserves-order)                    ; 200 trials
+(cl-spec:run-property 'addition-preserves-order :profile :extended) ; 2000 trials
+```
+
+The profiles are `:smoke`, `:normal`, `:extended` and `:stress`, and `:normal`
+is the default. A profile the table omits runs the backend default.
+`run-properties` and `replay-property` choose the count the same way, and each
+refuses `:trials` with a message that points at this clause. `check-function`
+takes its count directly as `:trials`.
+
 ## Structured plist specifications
 
 Declare required and optional fields, with unknown keys allowed by default:

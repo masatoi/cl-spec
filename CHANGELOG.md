@@ -16,6 +16,19 @@
 - Shrink a failure from a one-sided integer range by a search towards zero
   inside the range. A range that contains zero could not shrink to a value
   whose magnitude was 12 or more and reported the original draw instead.
+- Say where a property's trial count comes from when `run-property`,
+  `run-properties` or `replay-property` is given `:trials`, which
+  `check-function` takes. The refusal now points at the `(:trials ...)` clause
+  of `defproperty` and at `:profile`. These runners still take no `:trials`
+  argument, and the README, the tutorial and their docstrings now say so.
+  [Issue #43](https://github.com/masatoi/cl-spec/issues/43)
+- Reword the report for a keyword argument an entry point does not take. It
+  read `RUN-PROPERTY was given :TRIAL as :TRIAL, which is not of type (MEMBER
+  ...)`, and now reads `RUN-PROPERTY does not accept the keyword argument
+  :TRIAL, only (:PROFILE :SEED :OPTIONS :REGISTRY)`. The condition class and
+  its operator, argument, datum and expected type are unchanged, so a recorded
+  failure identity stays the same. Its `invalid-argument-reason` is now NIL
+  unless the entry point has advice for that keyword.
 
 ## v1.2.0
 
