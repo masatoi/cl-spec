@@ -10,12 +10,25 @@
   (:import-from #:cl-spec/src/utils/numbers #:finite-real-p)
   (:export #:float-type-p #:compound-numeric-interval #:interval-endpoint
            #:+default-type-size+ #:relative-numeric-bounds #:float-range-generator
-           #:rational-range-generator #:make-shrinking-number-generator))
+           #:rational-range-generator #:make-shrinking-number-generator
+           #:one-sided-span-factor))
 
 (in-package #:cl-spec/src/backends/check-it-numbers)
 
 (defconstant +default-type-size+ 10
   "Fixed magnitude for the new unconstrained numeric types, independent of other arguments.")
+
+(defconstant +one-sided-doublings+ 3
+  "How many times a one-sided range can double its span: the factor is 1, 2, 4 or 8.")
+
+(defun one-sided-span-factor ()
+  "Draw the factor that widens the span of a one-sided range for one value.
+
+A numeric range with one open end draws from a span anchored at its finite
+bound.  The factor is 1, 2, 4 or 8, each equally likely.  About half of the
+draws stay within one span of the bound and the rest reach up to eight spans
+away, so a range that contains zero yields both signs."
+  (ash 1 (random (1+ +one-sided-doublings+))))
 
 (defun float-type-p (type)
   "Return true for FLOAT and its standard format names."
@@ -49,11 +62,15 @@ exclusivity until the final sampling format is known."
           (values base (convert lower #'1+) (convert upper #'1-)))))))
 
 (defun relative-numeric-bounds (lower upper)
-  "Fill missing endpoints near zero or the one given endpoint, using exact arithmetic."
-  (values (or lower (if upper (- upper (max (abs upper) +default-type-size+))
-                       (- +default-type-size+)))
-          (or upper (if lower (+ lower (max (abs lower) +default-type-size+))
-                       +default-type-size+))))
+  "Fill missing endpoints near zero or the one given endpoint, using exact arithmetic.
+
+With one endpoint given, the other lies the widest one-sided reach away: eight
+times max(|endpoint|, +DEFAULT-TYPE-SIZE+).  RELATIVE-NUMBER-DRAW draws within
+that window."
+  (flet ((reach (bound)
+           (* (ash 1 +one-sided-doublings+) (max (abs bound) +default-type-size+))))
+    (values (or lower (if upper (- upper (reach upper)) (- +default-type-size+)))
+            (or upper (if lower (+ lower (reach lower)) +default-type-size+)))))
 
 (defclass shrinking-number-generator (generator)
   ((draw :initarg :draw :reader draw-number)
@@ -138,6 +155,23 @@ Otherwise candidates retain the original float format or stay exact."
   "Draw an exact random unit step including both endpoints."
   (/ (random (1+ (ash 1 24))) (ash 1 24)))
 
+(defun relative-number-draw (lower upper first last)
+  "Return a function drawing an exact rational between FIRST and LAST.
+
+FIRST and LAST delimit the window RELATIVE-NUMERIC-BOUNDS gives LOWER and UPPER,
+after any rounding into a number format.  Two bounds, or none, draw across the
+whole window.  One bound draws within its span times ONE-SIDED-SPAN-FACTOR,
+anchored at that bound and limited to the window, so a window that its number
+format cuts short is still drawn evenly rather than piling up on its far end."
+  (let ((width (- last first)))
+    (flet ((reach (bound)
+             (* (interval-fraction)
+                (min width (* (one-sided-span-factor)
+                              (max (abs bound) +default-type-size+))))))
+      (cond ((and lower (null upper)) (lambda () (+ first (reach lower))))
+            ((and upper (null lower)) (lambda () (- last (reach upper))))
+            (t (lambda () (+ first (* (interval-fraction) width))))))))
+
 (defun rational-range-generator (lower upper spec)
   "Generate exact rationals, using small numerators and denominators by default."
   (let ((lower (and lower (exact-float-endpoint lower spec)))
@@ -147,7 +181,7 @@ Otherwise candidates retain the original float format or stay exact."
         (make-shrinking-number-generator
          (if (or lower upper)
              (multiple-value-bind (start end) (relative-numeric-bounds lower upper)
-               (lambda () (+ start (* (interval-fraction) (- end start)))))
+               (relative-number-draw lower upper start end))
              (lambda () (/ (- (random (1+ (* 2 +default-type-size+))) +default-type-size+)
                            (1+ (random +default-type-size+)))))
          lower upper))))
@@ -250,11 +284,11 @@ Otherwise candidates retain the original float format or stay exact."
             (t
              (let* ((first (if (practical-float-exponent-p low) (rational low) start))
                     (last (if (practical-float-exponent-p high) (rational high) end))
-                    (width (- last first))
+                    (draw (relative-number-draw lower upper first last))
                     (encode (lambda (number) (float-value number zero least))))
                (make-shrinking-number-generator
                 (lambda ()
-                  (let ((number (+ first (* (interval-fraction) width))))
+                  (let ((number (funcall draw)))
                     (cond ((< number low) low)
                           ((> number high) high)
                           (t (min high (max low (funcall encode number)))))))
