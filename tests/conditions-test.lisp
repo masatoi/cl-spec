@@ -404,6 +404,16 @@ compile this file rather than let the call reach the entry point."
     (ok (search "(INTEGER 0 *)" report))
     (ok (not (find #\Newline report)))))
 
+(deftest an-invalid-argument-report-abbreviates-a-long-bad-value
+  (let* ((value (make-string 1100 :initial-element #\X))
+         (condition (refusal-of (lambda () (run-property 'unknown-property :profile value))))
+         (report (princ-to-string condition)))
+    (ok (typep condition 'invalid-argument))
+    (ok (eq (type-error-datum condition) value))
+    (ok (eq (invalid-argument-argument condition) :profile))
+    (ok (search "was given #<STRING of 1100 characters" report))
+    (ok (not (search value report)))))
+
 (deftest an-invalid-argument-report-abbreviates-an-unknown-runner-option
   (let* ((option (make-symbol (make-string 1100 :initial-element #\X)))
          (condition (refusal-of (lambda () (run-property 'unknown-property option t))))

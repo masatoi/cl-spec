@@ -369,9 +369,11 @@ exactly as before this fix"
                           (search "(:TRIALS (" reason)
                           (search ":PROFILE" reason)))
                  (ok (and (stringp reason) (search reason (princ-to-string condition))))))
-      (testing "a refused keyword after an accepted one is refused the same way"
+      (testing "a refused keyword before or after an accepted one is refused the same way"
         (ok (eq :trials (refused-profile-argument
-                         (lambda () (run-property 'counted-trials :seed 1 :trials 50))))))
+                         (lambda () (run-property 'counted-trials :seed 1 :trials 50)))))
+        (ok (eq :trials (refused-profile-argument
+                         (lambda () (run-property 'counted-trials :trials 50 :seed 1))))))
       (testing "no property ran"
         (ok (zerop calls)))
       (testing "the count the declaration names is the one that runs"

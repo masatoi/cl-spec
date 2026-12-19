@@ -257,10 +257,10 @@ The expected type defaults to T for refusals described by REASON alone.
 OPERATOR and ARGUMENT say which call and which parameter were refused.
 
 A keyword argument the operator does not take is refused as this same class, so
-that a failure identity, which records the class, does not depend on which of the
-two it was.  ARGUMENT and the datum are then both that keyword, the expected type
-is (MEMBER ...) over the keywords the operator takes, and the report has its own
-wording."))
+that a failure identity, which records the class, does not depend on whether a
+value or a keyword was refused.  ARGUMENT and the datum are then both that
+keyword, the expected type is (MEMBER ...) over the keywords the operator takes,
+and the report has its own wording."))
 
 (defun refused-value-report (condition)
   "Return the report text of CONDITION, an INVALID-ARGUMENT for a parameter given a bad value.
