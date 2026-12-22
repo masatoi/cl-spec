@@ -413,8 +413,8 @@ A fixed row must select its expected case and satisfy that case's outcome.
 the ordinary function-check result with its own case counts and replay seed.
 
 Each case is a unique keyword name, an optional docstring, exactly one
-`(:when FORM)` and exactly one of `(:returns SPEC)` or `(:signals SPEC)`; a
-`:returns` case may add `:post` or `:post-values`, a `:signals` case may not in
+`(:when FORM)` and exactly one of `(:returns SPEC)`, `(:signals SPEC)` or
+`(:either (:returns SPEC) (:signals SPEC))`; a `:returns` case may add `:post` or `:post-values`, a `:signals` case may not in
 this version. That refusal is judged by clause occurrence, so an empty `(:post)`
 is refused too, and `:post`/`:post-values` are mutually exclusive inside a case
 just as they are at the contract level. `:args`, `:args-generator` and the common
@@ -423,6 +423,28 @@ just as they are at the contract level. `:args`, `:args-generator` and the commo
 `:post-values` or `:state-post`; there is no inherited common outcome. A case
 cannot declare its own arguments or precondition, nest `:cases`, or use `:else`
 or a priority.
+
+`:either` is for an input whose outcome the documentation leaves open: returning
+and signalling are both correct, but each still has something to promise.
+
+```lisp
+(:other-digits
+  "The document does not say whether digits outside ASCII count."
+  (:when (other-digits-p text))
+  (:either
+    (:returns integer)
+    (:post (= result (seconds-of text)))    ; checked only after a return
+    (:signals (type invalid-duration))))    ; checked only after an error
+```
+
+The target is called once, and the outcome that occurred selects the half that
+judges it. A `:post` or `:post-values` for the returned value goes inside
+`:either`; `:state-post` stays outside and follows both outcomes. `program-error`
+and `undefined-function` are failures here as everywhere. The case report entry of
+an `:either` case adds `:returned` and `:signaled` counts. `:either` weakens a
+contract, so do not use it to accept an error that a check reported. Do not call
+the target inside a guard to find out which outcome to require either: the guard
+runs before the real call and would change the state of a stateful target.
 
 Selection requires exactly one match. After the common `:pre` admits an input
 and any declared `:capture` succeeds, guards run in declaration order, including

@@ -974,6 +974,19 @@ REPLACEMENT is a function of the original definition and the call's arguments."
                 (getf bad :failure) failure)
           (ok (not (validp spec bad))))))))
 
+(deftest function-projection-schema-admits-an-either-case
+  (let ((*registry* (make-hash-table-registry)))
+    (register-specifications)
+    (let ((spec (function-spec-return-spec (find-function-spec 'cl-spec:function-spec-data)))
+          (registry (make-hash-table-registry)))
+      (let ((*registry* registry))
+        (cl-spec:defspec-function abs
+          (:args (x integer))
+          (:cases (:open (:when t) (:either (:returns integer) (:signals (type error)))))))
+      (let ((data (function-spec-data 'abs :registry registry)))
+        (ok (eq :either (getf (first (getf data :cases)) :outcome)))
+        (ok (validp spec data))))))
+
 (deftest function-projection-schema-validates-condition-names
   (let ((*registry* (make-hash-table-registry)))
     (register-specifications)

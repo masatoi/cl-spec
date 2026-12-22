@@ -24,7 +24,9 @@ their expanded §73.1 D1 range: required/optional positional, keyword and rest a
 primary or fixed multiple return values, and explicit `:post-values` bindings,
 or a required error outcome via `:signals`. A function spec may instead declare
 named `:cases`, each with one `:when` condition and one required `:returns` or
-`:signals` outcome; selection is exclusive over the inputs the common `:pre`
+`:signals` outcome, or an `:either` holding both for an outcome the documentation
+leaves open (one target call; the outcome that occurred selects the half that judges
+it); selection is exclusive over the inputs the common `:pre`
 admits, zero matches / several matches / a signalling guard are contract-side
 `:case-selection` errors that call no target, per-case calls and never-called
 cases are reported, the selected case name joins the failure identity, and

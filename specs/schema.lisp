@@ -286,7 +286,7 @@ allowed."
        (:name keyword)
        (:documentation (nullable string))
        (:when t)
-       (:outcome (member :returns :signals))
+       (:outcome (member :returns :signals :either))
        (:returns t)
        (:signals t)
        (:postconditions (list-of t)))

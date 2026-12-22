@@ -48,7 +48,7 @@
            #:function-spec-state-postconditions #:function-spec-state-postcondition-function
            #:function-case #:function-case-name #:function-case-documentation
            #:function-case-when-forms #:function-case-when-function #:function-case-outcome-kind
-           #:function-case-outcome-spec #:function-case-postconditions
+           #:function-case-outcome-spec #:function-case-signal-spec #:function-case-postconditions
            #:function-case-postcondition-function #:function-case-post-value-variables
            #:function-case-state-postconditions #:function-case-state-postcondition-function
            #:function-case-source-form #:register-function-spec #:state-observing-contract-p
@@ -186,12 +186,18 @@ observed rather than hidden behind first-match short-circuiting.")
    (outcome-kind :initarg :outcome-kind
                  :initform nil
                  :reader function-case-outcome-kind
-                 :documentation ":RETURNS or :SIGNALS, the one outcome this case requires.")
+                 :documentation ":RETURNS, :SIGNALS or :EITHER: what a call may end in.
+:EITHER admits a return and an error, and holds each to its own spec.")
    (outcome-spec :initarg :outcome-spec
                  :initform nil
                  :reader function-case-outcome-spec
-                 :documentation "The normalized primary return spec for :RETURNS, or the
-normalized required-condition spec for :SIGNALS.")
+                 :documentation "The normalized primary return spec for :RETURNS and :EITHER,
+or the normalized required-condition spec for :SIGNALS.")
+   (signal-spec :initarg :signal-spec
+                :initform nil
+                :reader function-case-signal-spec
+                :documentation "The normalized condition spec of an :EITHER case, or NIL.
+A :SIGNALS case keeps its condition spec in OUTCOME-SPEC.")
    (postconditions :initarg :postconditions
                    :initform nil
                    :reader function-case-postconditions
@@ -239,7 +245,7 @@ on the contract and apply to every case.  A case is not a separate public
 function spec and is never registered under its own name."))
 
 (defparameter *function-case-slot-names*
-  '(name documentation-string when-forms when-function outcome-kind outcome-spec
+  '(name documentation-string when-forms when-function outcome-kind outcome-spec signal-spec
     postconditions postcondition-function post-value-variables
     state-postconditions state-postcondition-function condition-names source-form)
   "Every slot of FUNCTION-CASE, for the rollback in SHARED-INITIALIZE :AROUND.")
@@ -350,10 +356,13 @@ predicate without its form would run while introspection reported no such clause
       (refuse "a case :when form and compiled predicate must change together"))
     (unless (functionp (function-case-when-function case))
       (refuse "a case :when predicate must be a function"))
-    (unless (member (function-case-outcome-kind case) '(:returns :signals))
-      (refuse "a case requires exactly one of :returns and :signals"))
+    (unless (member (function-case-outcome-kind case) '(:returns :signals :either))
+      (refuse "a case requires exactly one of :returns, :signals and :either"))
     (unless (function-case-outcome-spec case)
       (refuse "a case outcome spec must be present"))
+    (unless (eq (eq :either (function-case-outcome-kind case))
+                (and (function-case-signal-spec case) t))
+      (refuse "an :either case, and no other, holds a condition spec beside its return spec"))
     (unless (finite-list-p (function-case-postconditions case))
       (refuse "case postconditions must be a finite proper list"))
     (when (half (function-case-postconditions case) (function-case-postcondition-function case)
@@ -386,9 +395,12 @@ predicate without its form would run while introspection reported no such clause
     (let ((kind (function-case-outcome-kind case))
           (spec (function-case-outcome-spec case)))
       (setf (slot-value case 'outcome-spec)
-            (if (eq kind :returns)
-                (normalize-return-declaration spec)
-                (normalize-spec-form spec))))
+            (if (eq kind :signals)
+                (normalize-spec-form spec)
+                (normalize-return-declaration spec)))
+      (when (eq kind :either)
+        (setf (slot-value case 'signal-spec)
+              (normalize-spec-form (function-case-signal-spec case)))))
     (unless (eq :primary (function-case-post-value-variables case))
       (unless (and (typep (function-case-outcome-spec case) 'return-values-spec)
                    (function-case-postconditions case)

@@ -29,6 +29,14 @@
   its operator, argument, datum and expected type are unchanged, so a recorded
   failure identity stays the same. Its `invalid-argument-reason` is now NIL
   unless the entry point has advice for that keyword.
+- Let one case of a function spec admit a returned value or a signalled error:
+  `(:either (:returns SPEC) [(:post ...)] (:signals SPEC))`. It is for an input
+  whose outcome the documentation leaves open. The target is called once and the
+  outcome that occurred is judged by its own half. The case report entry of such
+  a case adds `:returned` and `:signaled` counts, and `function-spec-data`
+  answers `:outcome :either`. Other contracts keep their digests, reports and
+  failure identities.
+  [Issue #244](https://github.com/masatoi/cl-spec/issues/244)
 
 ## v1.2.0
 

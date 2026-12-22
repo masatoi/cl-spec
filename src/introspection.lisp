@@ -74,7 +74,8 @@
                 #:function-spec-state-postconditions #:function-spec-state-frame
                 #:function-case-name #:function-case-documentation
                 #:function-case-when-forms #:function-case-outcome-kind
-                #:function-case-outcome-spec #:function-case-postconditions
+                #:function-case-outcome-spec #:function-case-signal-spec
+                #:function-case-postconditions
                 #:function-case-post-value-variables
                 #:function-case-state-postconditions
                 #:function-spec-condition-names #:function-case-condition-names)
@@ -273,14 +274,15 @@ change the registered property."
    [:condition-names (<clause> (<entry-or-nil> ...) ...)]
    [:case-selection :exclusive
     :cases ((:name <keyword> :documentation <string-or-nil> :when <form>
-             :outcome :returns-or-:signals
+             :outcome :returns-or-:signals-or-:either
              :returns <spec-data plist or NIL> :signals <spec-data plist or NIL>
              :postconditions (<form> ...)
              [:state-post (<form> ...)]
              [:post-value-variables (<symbol> ...)]
              [:condition-names (<clause> (<entry-or-nil> ...) ...)]) ...)])
 
-A case-carrying contract adds :CASE-SELECTION and its ordered :CASES.  A case-less
+A case-carrying contract adds :CASE-SELECTION and its ordered :CASES.  A case whose
+:OUTCOME is :EITHER fills both :RETURNS and :SIGNALS; any other fills one.  A case-less
 contract omits both keys, so its projection is exactly what it was.  Case guards
 and case postconditions are compiled functions and are never projected; their
 source forms are.
@@ -346,12 +348,14 @@ registered contract, whose compiled functions could not follow the change."
                                         :documentation (function-case-documentation case)
                                         :when (first (function-case-when-forms case))
                                         :outcome kind
-                                        :returns (when (eq :returns kind)
+                                        :returns (unless (eq :signals kind)
                                                    (spec->data (function-case-outcome-spec case)
                                                                registry))
-                                        :signals (when (eq :signals kind)
-                                                   (spec->data (function-case-outcome-spec case)
-                                                               registry))
+                                        :signals (unless (eq :returns kind)
+                                                   (spec->data
+                                                    (or (function-case-signal-spec case)
+                                                        (function-case-outcome-spec case))
+                                                    registry))
                                         :postconditions (function-case-postconditions case))
                                   (unless (eq :primary
                                               (function-case-post-value-variables case))

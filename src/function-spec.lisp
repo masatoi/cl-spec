@@ -22,7 +22,8 @@
                 #:function-spec-state-postcondition-function #:function-case
                 #:function-case-name #:function-case-documentation #:function-case-when-forms
                 #:function-case-when-function #:function-case-outcome-kind
-                #:function-case-outcome-spec #:function-case-postconditions
+                #:function-case-outcome-spec #:function-case-signal-spec
+                #:function-case-postconditions
                 #:function-case-postcondition-function #:function-case-post-value-variables
                 #:function-case-state-postconditions
                 #:function-case-state-postcondition-function #:function-case-source-form
@@ -124,7 +125,8 @@
                 #:begin-trial-report #:note-trial-outcome #:observation-failure-phase
                 #:observe-trial
                 #:trial-observation-arguments
-                #:trial-observation-case #:trial-observation-status)
+                #:trial-observation-case #:trial-observation-status
+                #:trial-observation-outcome)
   (:import-from #:cl-spec/src/explain
                 #:explain-data #:expected-descriptor)
   (:export #:make-function-check-property #:precondition-refuses-p
@@ -238,14 +240,16 @@ faults."
 Values are RETURN-SPEC SIGNAL-SPEC POST POST-FORMS VALUES-POST-P
 STATE-POST-FUNCTION STATE-POST-FORMS.  With CASE NIL they are the contract's own
 case-less declaration, so the two paths classify and check state through one
-implementation.  The state-post pair is the selected case's clause, or the
+implementation.  Only an :EITHER case answers both a return spec and a signal
+spec.  The state-post pair is the selected case's clause, or the
 contract's case-less one; a case-carrying contract never inherits a common
 state-post."
   (if case
-      (values (and (eq :returns (function-case-outcome-kind case))
-                   (function-case-outcome-spec case))
-              (and (eq :signals (function-case-outcome-kind case))
-                   (function-case-outcome-spec case))
+      (values (unless (eq :signals (function-case-outcome-kind case))
+                (function-case-outcome-spec case))
+              (if (eq :signals (function-case-outcome-kind case))
+                  (function-case-outcome-spec case)
+                  (function-case-signal-spec case))
               (function-case-postcondition-function case)
               (function-case-postconditions case)
               (not (eq :primary (function-case-post-value-variables case)))
@@ -877,7 +881,9 @@ as its reduction.  The shapes come from the nested errors instead."
                                 bound-values captures raw-outcome registry)
   "Classify one captured target invocation against its outcome declaration.
 
-Return a named trial classification; this function never calls the target again.
+With both RETURN-SPEC and SIGNAL-SPEC the declaration admits either outcome, and the
+kind that occurred selects the spec. Return a named trial classification; this
+function never calls the target again.
 CAPTURES follow BOUND-VALUES as arguments to the postcondition."
   (let* ((return-schema (make-return-schema :primary-spec return-spec))
          (condition (when (eq :signaled (call-outcome-kind raw-outcome))
@@ -898,7 +904,7 @@ CAPTURES follow BOUND-VALUES as arguments to the postcondition."
         ;; Broad expected-error contracts must not certify a broken call.
         ((typep condition '(or program-error undefined-function))
          (failure :condition nil condition))
-        (signal-spec
+        ((and signal-spec (or condition (null return-spec)))
          (if condition
              (let ((explanation (explain-data signal-spec condition :registry registry)))
                (if (getf explanation :valid)
@@ -1110,6 +1116,8 @@ its classification. Nothing is re-run to build the evidence."
 (defstruct (case-trial-counts (:constructor make-case-trial-counts ()))
   "Target invocations of one case during one function-check run."
   (called 0)
+  (returned 0)
+  (signaled 0)
   (passed 0)
   (failed 0)
   (error 0))
@@ -1193,6 +1201,10 @@ the trial's final classification."
            (let ((counts (gethash selected (case-run-counts run))))
              (when counts
                (incf (case-trial-counts-called counts))
+               (let ((outcome (trial-observation-outcome observation)))
+                 (case (and (consp outcome) (getf outcome :kind))
+                   (:returned (incf (case-trial-counts-returned counts)))
+                   (:signaled (incf (case-trial-counts-signaled counts)))))
                (ecase status
                  (:passed (incf (case-trial-counts-passed counts)))
                  (:failed (incf (case-trial-counts-failed counts)))
@@ -1207,7 +1219,9 @@ reached appears in :NEVER-CALLED rather than being silently absent.  Only a run
 whose backend neither opened reporting nor recorded an observation answers
 :NOT-COLLECTED; a run that opened reporting reports its known zeros even when it
 produced no observation at all.  A capture failure calls no target, so it counts
-in :CAPTURE-ERRORS and against no case, and it is not a case-selection error."
+in :CAPTURE-ERRORS and against no case, and it is not a case-selection error.
+The entry of an :EITHER case also says how many calls :RETURNED and :SIGNALED,
+whatever their verdict."
   (unless (case-run-measured-p run)
     (return-from case-run-report :not-collected))
   (let ((cases (case-run-cases run))
@@ -1217,12 +1231,17 @@ in :CAPTURE-ERRORS and against no case, and it is not a case-selection error."
           :declared-cases (mapcar #'function-case-name cases)
           :cases (loop for case in cases
                        for case-counts = (gethash (function-case-name case) counts)
-                       collect (list :name (function-case-name case)
-                                     :documentation (function-case-documentation case)
-                                     :called (case-trial-counts-called case-counts)
-                                     :passed (case-trial-counts-passed case-counts)
-                                     :failed (case-trial-counts-failed case-counts)
-                                     :error (case-trial-counts-error case-counts)))
+                       collect (list* :name (function-case-name case)
+                                      :documentation (function-case-documentation case)
+                                      :called (case-trial-counts-called case-counts)
+                                      :passed (case-trial-counts-passed case-counts)
+                                      :failed (case-trial-counts-failed case-counts)
+                                      :error (case-trial-counts-error case-counts)
+                                      (when (eq :either (function-case-outcome-kind case))
+                                        (list :returned
+                                              (case-trial-counts-returned case-counts)
+                                              :signaled
+                                              (case-trial-counts-signaled case-counts)))))
           :case-selection-errors (case-run-selection-errors run)
           :capture-errors (case-run-capture-errors run)
           :never-called (loop for case in cases
@@ -1256,7 +1275,9 @@ closure reaches the digest."
     ;; like a docstring.  A case that names nothing adds no key.
     (when (function-case-condition-names case)
       (list :condition-names (function-case-condition-names case))))
-   (list (function-case-outcome-spec case))
+   (list* (function-case-outcome-spec case)
+          (when (function-case-signal-spec case)
+            (list (function-case-signal-spec case))))
    nil
    (and (function-case-when-function case)
         (or (null (function-case-postconditions case))
