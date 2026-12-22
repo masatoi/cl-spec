@@ -220,9 +220,13 @@ cannot be shrunk, replayed from a past result or persisted as an artifact.
 :CASES names the behaviour required of each admitted input, instead of one
 outcome for all of them.  :CASES appears at most once and holds one or more
 (:NAME [DOCSTRING] (:WHEN FORM) OUTCOME) cases; NAME is a unique keyword,
-:WHEN takes exactly one form, and OUTCOME is exactly one of (:RETURNS SPEC) or
-(:SIGNALS SPEC).  A :RETURNS case may add :POST or :POST-VALUES with the rules
-above; a :SIGNALS case may not, in this version.  :ARGS, :ARGS-GENERATOR and the
+:WHEN takes exactly one form, and OUTCOME is exactly one of (:RETURNS SPEC),
+(:SIGNALS SPEC) or (:EITHER (:RETURNS SPEC) (:SIGNALS SPEC)).  A :RETURNS case
+may add :POST or :POST-VALUES with the rules above; a :SIGNALS case may not, in
+this version.  An :EITHER admits a return and an error: a returned value must
+satisfy its :RETURNS and the :POST or :POST-VALUES written inside it, and an error
+its :SIGNALS.  It is for an outcome the documentation leaves open, never a way to
+accept an error a check reported.  :ARGS, :ARGS-GENERATOR and the
 common :PRE stay on the contract; a case cannot declare its own, nest :CASES,
 or use :ELSE or a priority.
 
@@ -933,14 +937,15 @@ Return a plist describing the contract registered for FUNCTION-SPEC-DESIGNATOR.
    [:condition-names (<clause> (<entry-or-nil> ...) ...)]
    [:case-selection :exclusive
     :cases ((:name <keyword> :documentation <string-or-nil> :when <form>
-             :outcome :returns-or-:signals
+             :outcome :returns-or-:signals-or-:either
              :returns <spec-data plist or NIL> :signals <spec-data plist or NIL>
              :postconditions (<form> ...)
              [:state-post (<form> ...)]
              [:post-value-variables (<symbol> ...)]
              [:condition-names (<clause> (<entry-or-nil> ...) ...)]) ...)])
 
-A case-carrying contract adds :CASE-SELECTION and its ordered :CASES.  A case-less
+A case-carrying contract adds :CASE-SELECTION and its ordered :CASES.  A case whose
+:OUTCOME is :EITHER fills both :RETURNS and :SIGNALS; any other fills one.  A case-less
 contract omits both keys, so its projection is exactly what it was.  Case guards
 and case postconditions are compiled functions and are never projected; their
 source forms are.
@@ -1101,7 +1106,7 @@ Return a fresh empty HASH-TABLE-REGISTRY.
 <a name="make-trial-observation"></a>
 ### make-trial-observation
 
-*Function* · `(&key run property arguments arguments-mutated-p (status :passed) reason signature explanation condition condition-report (outcome :not-collected) value case state failure-phase lifecycle call-evidence)`
+*Function* · `(&key run property arguments arguments-mutated-p (status :passed) reason signature explanation condition condition-report (outcome :not-collected) value case state failure-phase lifecycle call-evidence (outcome-kind (and (consp outcome) (eq :kind (first outcome)) (second outcome))))`
 
 Create the evidence record for one invocation.
 
