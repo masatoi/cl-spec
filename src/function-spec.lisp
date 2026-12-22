@@ -126,7 +126,7 @@
                 #:observe-trial
                 #:trial-observation-arguments
                 #:trial-observation-case #:trial-observation-status
-                #:trial-observation-outcome)
+                #:trial-observation-outcome-kind)
   (:import-from #:cl-spec/src/explain
                 #:explain-data #:expected-descriptor)
   (:export #:make-function-check-property #:precondition-refuses-p
@@ -1201,10 +1201,9 @@ the trial's final classification."
            (let ((counts (gethash selected (case-run-counts run))))
              (when counts
                (incf (case-trial-counts-called counts))
-               (let ((outcome (trial-observation-outcome observation)))
-                 (case (and (consp outcome) (getf outcome :kind))
-                   (:returned (incf (case-trial-counts-returned counts)))
-                   (:signaled (incf (case-trial-counts-signaled counts)))))
+               (case (trial-observation-outcome-kind observation)
+                 (:returned (incf (case-trial-counts-returned counts)))
+                 (:signaled (incf (case-trial-counts-signaled counts))))
                (ecase status
                  (:passed (incf (case-trial-counts-passed counts)))
                  (:failed (incf (case-trial-counts-failed counts)))
@@ -1500,6 +1499,7 @@ closure reaches the digest."
      :explanation (and observation (getf call-data :explanation))
      :value (and observation (getf call-data :value))
      :outcome (and observation (getf call-data :outcome))
+     :outcome-kind (and observation (trial-observation-outcome-kind observation))
      :case (and observation (trial-observation-case observation))
      :state (and observation (trial-observation-state observation))
      :failure-phase (if reason :fixture

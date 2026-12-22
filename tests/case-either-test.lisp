@@ -47,6 +47,7 @@
     (:mixed (if (evenp x) (* 2 x) (error 'refused)))
     (:wrong-value (1+ (* 2 x)))
     (:wrong-type "two")
+    (:opaque (make-hash-table))
     (:wrong-error (error "not the declared condition"))
     (:broken (funcall 'answer))
     (:undefined (funcall 'no-such-function-anywhere))))
@@ -195,6 +196,43 @@
         (ok (eql 0 (getf entry :returned)))
         (ok (eql 5 (getf entry :signaled)))
         (ok (null (getf (evidence-summary result) :gaps)))))))
+
+(defvar *cleanup-fails* nil "When true, the fixture of OPEN-FIXTURE-ENTRY fails to clean up.")
+
+(defun open-fixture-entry (behavior &key cleanup-fails)
+  "Check ANSWER under BEHAVIOR through a fixture; return its report entry's counts.
+
+The counts are :CALLED, :RETURNED and :SIGNALED, then the run's status."
+  (let ((cl-spec:*registry* (make-hash-table-registry))
+        (*behavior* behavior)
+        (*cleanup-fails* cleanup-fails))
+    (defspec-function answer
+      (:args (x integer))
+      (:fixture
+        (:isolation :fresh)
+        (:version 1)
+        (:recipe (recipe (range integer 0 50)))
+        (:setup (context) (declare (ignore context)) (list recipe))
+        (:cleanup (context)
+          (declare (ignore context recipe))
+          (when *cleanup-fails* (error "The cleanup failed."))))
+      (:cases
+        (:open (:when t)
+               (:either (:returns (type (or integer hash-table)))
+                        (:signals (type refused))))))
+    (let* ((result (check-function 'answer :trials 5 :seed 1))
+           (entry (open-entry result)))
+      (list (getf entry :called) (getf entry :returned) (getf entry :signaled)
+            (property-result-status result)))))
+
+(deftest the-case-report-tells-the-outcomes-apart-behind-a-fixture
+  (ok (equal '(5 5 0 :passed) (open-fixture-entry :return)))
+  (ok (equal '(5 0 5 :passed) (open-fixture-entry :refuse)))
+  (testing "a value the evidence cannot retain still counts as returned"
+    (ok (equal '(5 5 0 :passed) (open-fixture-entry :opaque))))
+  (testing "a call whose cleanup failed still counts as the outcome it had"
+    (ok (equal '(1 1 0 :error) (open-fixture-entry :return :cleanup-fails t)))
+    (ok (equal '(1 0 1 :error) (open-fixture-entry :refuse :cleanup-fails t)))))
 
 (deftest other-cases-report-and-project-no-new-key
   (let ((cl-spec:*registry* (make-hash-table-registry)) (*behavior* :return))

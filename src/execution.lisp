@@ -20,6 +20,7 @@
   (:import-from #:cl-spec/src/property #:property #:property-function #:*property-checkpoint*)
   (:export #:trial-observation-lifecycle #:trial-observation-call-evidence
            #:*trial-observations* #:trial-observation #:make-trial-observation
+           #:trial-observation-outcome-kind
            #:trial-observation-arguments #:trial-observation-arguments-mutated-p
            #:trial-observation-outcome #:trial-observation-status
            #:trial-observation-reason #:trial-observation-signature
@@ -39,7 +40,9 @@
                 (&key run property arguments arguments-mutated-p
                       (status :passed) reason signature explanation condition
                       condition-report (outcome :not-collected) value case
-                      state failure-phase lifecycle call-evidence))
+                      state failure-phase lifecycle call-evidence
+                      (outcome-kind (and (consp outcome) (eq :kind (first outcome))
+                                         (second outcome)))))
             (:copier nil))
   "Evidence from one invocation, with snapshots of its conses and arrays. Arbitrary objects and external state are not
 checkpointed. CONDITION retains the actual condition; CONDITION-REPORT is its
@@ -58,6 +61,10 @@ text at observation time."
   (condition nil :read-only t)
   (condition-report nil :read-only t)
   (outcome :not-collected :read-only t)
+  ;; How the target ended, :RETURNED or :SIGNALED, or NIL.  A fixture observation
+  ;; wraps OUTCOME in an availability record, which may drop it altogether, so the
+  ;; kind is kept apart from it.
+  (outcome-kind nil :read-only t)
   (value nil :read-only t)
   (case nil :read-only t)
   (state nil :read-only t)
@@ -118,6 +125,12 @@ report one.
 
 Distinguishes a call that returned zero values from one that returned a single
 NIL, which the primary VALUE alone cannot.")
+
+(setf (documentation 'trial-observation-outcome-kind 'function)
+      "How the target ended, :RETURNED or :SIGNALED, or NIL when no outcome was observed.
+
+A fixture observation keeps its outcome as an availability record, which drops a
+value it cannot retain.  The kind survives that, so counts read it here.")
 
 (setf (documentation 'trial-observation-value 'function)
       "Snapshot of the primary value the invocation returned, or NIL.")
