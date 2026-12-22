@@ -275,12 +275,41 @@ reports known zeros (the exhaustion itself under `:FAILURE-PHASE :GENERATION`);
 a result built by hand, and one whose backend never opened reporting, answers
 `:NOT-COLLECTED`.
 
+## When the document leaves the outcome open
+
+Sometimes returning and signalling are both correct. A document may not say
+whether digits outside ASCII count as digits, for example. Do not exclude such
+inputs with `:pre`: that drops documented calls from the checks. Give them a case
+with `:either`:
+
+```lisp
+(:other-digits
+  "The document does not say whether digits outside ASCII count."
+  (:when (other-digits-p text))
+  (:either
+    (:returns integer)
+    (:post (= result (seconds-of text)))
+    (:signals (type invalid-duration))))
+```
+
+- The target is called once. A returned value must satisfy `:returns` and the
+  `:post` or `:post-values` inside `:either`; an error must satisfy `:signals`.
+- Both halves are required. Writing `:returns` and `:signals` side by side in a
+  case is refused, so a slip cannot loosen a contract unnoticed.
+- `:state-post` stays outside `:either` and follows both outcomes.
+- The case report adds `:returned` and `:signaled` to that case, which shows how
+  the implementation answers the open question. One of them staying zero is normal.
+- Say in the case docstring what is open. `:either` weakens the contract, so it is
+  not a way to accept an error that a check reported.
+- A guard must not call the target to find out which outcome to require. The guard
+  runs before the real call, so a stateful target would change state twice.
+
 ## What this version does and does not do
 
 | Area | Behaviour | Main limit |
 |---|---|---|
 | `:cases` | one clause, one or more named cases, exclusive selection | no per-case `:args`/`:pre`, no nesting, no `:else`, no priority |
-| Case outcome | `:returns` (+ `:post`/`:post-values`) or `:signals` | a `:signals` case cannot carry `:post`/`:post-values`; it may carry `:state-post` (§17.3) |
+| Case outcome | `:returns` (+ `:post`/`:post-values`), `:signals`, or `:either` holding both | a `:signals` case cannot carry `:post`/`:post-values`; it may carry `:state-post` (§17.3) |
 | Common `:pre` | still bounds the region; a refusal is a rejection | guards run only inside the admitted region |
 | Selection errors | `:error` / `:contract-error` / `:failure-phase :case-selection` | not shrunk; never a target counterexample |
 | Report | per-case calls and outcomes, selection errors, never-called | no automatic per-case trial minimum or coverage failure |

@@ -78,7 +78,7 @@
 | seed・replay・shrinking | 実装済み | 同一実行条件が前提。整数seedの実装対応は現在SBCLのみ |
 | Function Spec | 実装済み（最小範囲） | `defspec-function`、`check-function`、`function-spec-data`、`check-call`。必須・optional・key・rest引数、主値または固定個数の多値。全引数を生成する`(:args-generator NAME)`にも対応。§17〜19、§73.1 D1 |
 | 一回限りの具象呼び出し検査 | 実装済み | `check-call`と`call-check-result`／`call-check-data`。generator・trial loop・shrinking・replayを使わず、呼び出し側が渡したraw引数リストを既存のsingle-trial経路で検査する。生引数の不正は`invalid-call-arguments`、`:pre`拒否は`:rejected`の結果。coreのみで動作しcheck-itを要求しない（§17.4） |
-| 名前付き条件別Function Spec | 実装済み | `defspec-function`の`:cases`。入力条件ごとに`:returns`か`:signals`を要求し、exclusiveに選択する。ケース別reportは`function-check-result-case-report`。ケース付きinstrumentationは非対応（§17.2） |
+| 名前付き条件別Function Spec | 実装済み | `defspec-function`の`:cases`。入力条件ごとに`:returns`か`:signals`（文書が決めていない場合は両方を持つ`:either`）を要求し、exclusiveに選択する。ケース別reportは`function-check-result-case-report`。ケース付きinstrumentationは非対応（§17.2） |
 | Custom generator DSL | 実装済み（最小範囲） | `defgenerator`（引数なしのみ）と`defspec`の`(:generator NAME)`節。パラメータ付きgeneratorは未対応、`defgenerator-for`は提供しない。生成値はspecに照らして再検証しない。ANDの生成元選択は§10・§73.4に従い、競合するcustom generator指定が一つだけならそれを優先してAND全体のvalidatorでfilterし、複数なら`generator-unavailable`とする。AND全体へのgenerator指定は可能 |
 | 名前付き条件 | 実装済み | `:pre`・`:post`・`:post-values`・`:state-post`の形式に`((KEYWORD [DOCSTRING]) FORM)`で名前と説明を付ける。評価と失敗同一性は変えず、`function-spec-data`の`:condition-names`と`describe-function`に現れる（§17.5） |
 | 事前観測・終了後の状態制約 | 実装済み | `defspec-function`の`:capture`と`:state-post`。`:fixture`を持たない状態観測契約は、縮小・過去の結果からのreplay・反例artifactとしての保存・instrumentationの対象外（§17.3） |
@@ -1777,18 +1777,27 @@ statusは正常復帰かerror outcomeかを区別する。契約不一致と契�
 CASE      := (KEYWORD [DOCSTRING] (:when FORM) OUTCOME)
 OUTCOME   := (:returns SPEC) [(:post FORM ...) | (:post-values (NAME ...) FORM ...)]
            | (:signals SPEC)
+           | (:either (:returns SPEC) [POST] (:signals SPEC))
+POST      := (:post FORM ...) | (:post-values (NAME ...) FORM ...)
 ```
 
 - `:cases`は一つだけ、少なくとも一つのケースを含む。
 - ケース名はkeywordで、同一契約内で一意。ケース名の直後に任意のdocstringを一つ置ける。
 - 各ケースは`:when`を一つだけ持ち、formを一つ取る。`t`と`nil`は通常のformであり、
   `t`を暗黙の`:else`として扱わない。
-- 各ケースは`:returns`か`:signals`のどちらか一方を必須とする。`:returns`ケースでは
+- 各ケースは`:returns`・`:signals`・`:either`のいずれか一つを必須とする。`:returns`ケースでは
   既存の`:post`／`:post-values`を利用できるが、両者の排他性は契約レベルと同じく
   ケース内でも適用し、`:post-values`は固定`(values ...)`戻り値とpost述語を要求する。
   節の順序が2つの述語のどちらを残すかを決めることはない。`:signals`ケースでは
   初版は両者を許可せず、この判定は本体の真偽ではなく**節の出現**で行う。空の
   `(:post)`も書かれた節として拒否し、順序を入れ替えても結論は変わらない。
+- `:either`は、文書が「返す」か「errorにする」かを決めていない入力に使う。`:returns`と
+  `:signals`を順不同で一つずつ必須とし、返り値への`:post`か`:post-values`を任意で一つ含む。
+  内側の各節の規則はケース直下と同じ。`:either`の横に`:returns`／`:signals`／`:post`／
+  `:post-values`を書くことと、`:either`を契約レベルに書くことは拒否する。`:returns`と
+  `:signals`をケース直下に並べる形も従来どおり拒否する。対象の呼び出しは一度だけで、
+  値を返せば`:returns`と事後条件、errorなら`:signals`で判定する。`program-error`と
+  `undefined-function`は常に`:condition`失敗である。検査が報告したerrorを許すために使わない。
 - `:args`・`:args-generator`・共通`:pre`はトップレベルに置く。ケースごとの`:args`・
   `:args-generator`・`:pre`・入れ子の`:cases`・`:else`・優先順位は初版では追加しない。
 - `:cases`とトップレベルの`:returns`／`:signals`／`:post`／`:post-values`は併用できない。
@@ -5173,7 +5182,7 @@ symbolの表示文字列を任意のreader入力として評価しない。既�
 
 | ID | 決定・実装済み | 残る判断・受け入れ条件 | 関連節 |
 |---|---|---|---|
-| D1 | required/optional/key/rest引数・主返り値/固定多値・pre/post/post-values、必須errorのsignals契約、全引数generator、runtime scope | signalsの非error／選択的outcome・実行前状態・optional/rest返り値は拡張時に決める | §17〜21 |
+| D1 | required/optional/key/rest引数・主返り値/固定多値・pre/post/post-values、必須errorのsignals契約、ケース内の選択的outcome（`:either`）、全引数generator、runtime scope | signalsの非error・実行前状態・optional/rest返り値は拡張時に決める | §17〜21 |
 | D2 | statusとreason、必須trials、budget・棄却数、0件／全件棄却のskip、adapterの検証不足集計 | 実行環境・入力coverageの未知情報、fixture／timeout等の結果との統合 | §14・19・47、LLM-01 |
 | D3 | seed/profile replay、宣言digest、観測した元／縮小反例の保持 | 保存入力の直接再検査API、可逆artifact、options・環境・fixture復元条件 | §15・57、LLM-03 |
 | D4 | 入力domain/pre検査、failure identity、未知post identity拒否、縮小採否の表示、mutation検知 | 中断・時間／回数予算切れ・完了を分ける結果、任意状態の復元。大域最小性は保証しない | §14・16、LLM-04 |
@@ -6144,3 +6153,25 @@ remain outside version one.
 The detailed protocol and runnable examples are in
 [the evidence sufficiency guide](guides/evidence-sufficiency.md), with rationale
 in [the design](superpowers/specs/2026-09-26-evidence-sufficiency-design.md).
+
+## Open case outcome implementation addendum (2026-12-22)
+
+This addendum amends §17.2 and the case selection addendum above. The design is
+`docs/superpowers/specs/2026-12-22-case-either-outcome-design.md`.
+
+A case may declare `(:either (:returns SPEC) [POST] (:signals SPEC))` in place of
+one `:returns` or `:signals`. Its model is a `function-case` whose outcome kind is
+`:either`, whose outcome spec is the return spec, and whose signal spec is the
+condition spec; construction refuses a signal spec on any other kind. The captured
+outcome of the one target call selects the half that judges it. Failures use the
+existing `:return-spec`, `:postcondition` and `:condition-spec` identities wrapped
+in the case name, so shrinking, replay and artifacts need no new form;
+`:missing-condition` cannot occur. `:state-post` and `:modifies` follow both
+outcomes.
+
+The case report entry of such a case adds `:returned` and `:signaled`: each call
+whose outcome was captured adds one, whatever its verdict. A side that never
+occurred is not an evidence gap, because an implementation normally answers an open
+question one way. `function-spec-data` answers `:outcome :either` with both
+`:returns` and `:signals`, and the declaration digest covers both specs. Other
+cases keep their projection, digest, report and failure identities.

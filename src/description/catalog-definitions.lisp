@@ -25,6 +25,7 @@
                 #:function-spec-state-frame #:function-spec-fixture
                 #:function-case-name #:function-case-documentation #:function-case-when-forms
                 #:function-case-outcome-kind #:function-case-outcome-spec
+                #:function-case-signal-spec
                 #:function-case-post-value-variables #:function-case-postconditions
                 #:function-case-state-postconditions #:function-case-condition-names)
   (:import-from #:cl-spec/src/fixture
@@ -195,6 +196,7 @@
 (defun case-section (case)
   "Describe the guard and required outcome of a declared CASE."
   (let ((names (function-case-condition-names case))
+        (signals (function-case-signal-spec case))
         (post (function-case-postconditions case))
         (post-variables (function-case-post-value-variables case))
         (state-post (function-case-state-postconditions case)))
@@ -202,8 +204,11 @@
      (as-form (function-case-name case))
      (documentation-line (function-case-documentation case))
      (outline-field "when" (catalog-form (first (function-case-when-forms case))))
+     (when signals
+       (outline-field "either" "a return or an error; each must satisfy its own line"))
      (outline-field (if (eq :signals (function-case-outcome-kind case)) "signals" "returns")
                     (spec-inline (function-case-outcome-spec case)))
+     (when signals (outline-field "signals" (spec-inline signals)))
      (unless (eq :primary post-variables)
        (outline-field "post values" (catalog-form post-variables)))
      (when post (forms-section "post" post (getf names :post)))
@@ -274,6 +279,7 @@
        (dependencies-section
         (nconc argument-roots (list returns signals)
                (mapcar #'function-case-outcome-spec cases)
+              (remove nil (mapcar #'function-case-signal-spec cases))
                (when fixture (list (fixture-recipe-spec fixture))))
         :generator generator :modifies modifies)))))
 

@@ -135,12 +135,13 @@ anything else signals INVALID-SPEC-FORM when the macro expands."
     :state-post :cases)
   "Clause heads DEFSPEC-FUNCTION accepts (specification §17, §73.1 D1).")
 
-(defparameter *function-case-clause-keywords* '(:when :returns :signals :post :post-values :state-post)
+(defparameter *function-case-clause-keywords*
+  '(:when :returns :signals :either :post :post-values :state-post)
   "Clause heads a case inside a DEFSPEC-FUNCTION :CASES clause accepts.
 
-Deliberately short.  A case rules one outcome; per-case :args, :args-generator,
-:pre, nested :cases, :else and priority are not part of this version, and a
-clause that is not listed is refused rather than ignored.")
+Deliberately short.  A case rules one outcome, or one :EITHER; per-case :args,
+:args-generator, :pre, nested :cases, :else and priority are not part of this
+version, and a clause that is not listed is refused rather than ignored.")
 
 (defun function-spec-error (form reason)
   "Signal INVALID-FUNCTION-SPEC-FORM for FORM with REASON."
@@ -246,10 +247,12 @@ NAMES is a place holding a plist; nothing is recorded when no form is named."
 (defun parse-function-case (case-form args)
   "Parse one case: a keyword name, one optional docstring, one :WHEN and one outcome.
 
-Returns a plist of :NAME :DOCUMENTATION :WHEN :RETURNS :SIGNALS :POST
-:POST-VALUES :STATE-POST and :SOURCE-FORM.  The contract's ARGS are needed here
-because explicit :POST-VALUES names are checked against its argument bindings,
-exactly as the contract-level clause does."
+Returns a plist of :NAME :DOCUMENTATION :WHEN :OUTCOME-KIND :RETURNS :SIGNALS
+:POST :POST-VALUES :STATE-POST and :SOURCE-FORM.  An :EITHER outcome fills both
+:RETURNS and :SIGNALS, and its inner clauses obey the rules they have directly
+in a case.  The contract's ARGS are needed here because explicit :POST-VALUES
+names are checked against its argument bindings, exactly as the contract-level
+clause does."
   (unless (and (consp case-form) (proper-list-p case-form) (keywordp (first case-form)))
     (function-spec-error case-form "expected a case headed by a keyword name"))
   (let ((name (first case-form))
@@ -262,63 +265,92 @@ exactly as the contract-level clause does."
         (post-values :primary)
         (state-post nil)
         (condition-names '())
-        (seen '()))
+        ;; Heads written directly in the case, and heads written inside :EITHER.
+        (seen '())
+        (either-seen '()))
     (when (stringp (first body))
       (setf documentation (pop body)))
-    (dolist (clause body)
-      (unless (and (consp clause) (proper-list-p clause) (keywordp (first clause)))
-        (function-spec-error clause "expected a case clause headed by a keyword"))
-      (let ((head (first clause)))
-        (unless (member head *function-case-clause-keywords*)
-          (function-spec-error
-           clause
-           (format nil "~S is not supported in a case; a case accepts ~{~S~^, ~}"
-                   head *function-case-clause-keywords*)))
-        (when (member head seen)
-          (function-spec-error clause (format nil "~S appears more than once in a case" head)))
-        (push head seen)
-        (ecase head
-          (:when
-           (unless (= 2 (length clause))
-             (function-spec-error clause ":when takes exactly one form"))
-           (setf when-clause clause))
-          (:returns
-           (unless (= 2 (length clause))
-             (function-spec-error clause ":returns takes exactly one spec form"))
-           (let ((form (second clause)))
-             (when (and (consp form) (symbolp (first form))
-                        (string= "VALUES" (symbol-name (first form))))
-               (normalize-return-declaration form))
-             (when (null form)
-               ;; The same rule the contract-level :RETURNS has: NIL is the type
-               ;; with no members, so this case would report every value as a
-               ;; violation, including the NIL its author meant.
-               (function-spec-error
-                clause "nothing satisfies the empty type NIL; write NULL instead"))
-             (setf returns form)))
-          (:signals
-           (unless (and (= 2 (length clause)) (second clause))
-             (function-spec-error clause ":signals takes exactly one non-NIL spec form"))
-           (setf signals (second clause)))
-          (:state-post
-           (unless (rest clause)
-             (function-spec-error clause ":state-post requires at least one form"))
-           (setf state-post (named-clause-forms clause (rest clause) :state-post
-                                                condition-names)))
-          (:post (setf post (named-clause-forms clause (rest clause) :post condition-names)))
-          (:post-values
-           (unless (and (>= (length clause) 3) (proper-list-p (second clause)))
-             (function-spec-error
-              clause ":post-values requires a names list and predicate forms"))
-           (setf post-values (second clause)
-                 post (named-clause-forms clause (cddr clause) :post condition-names))))))
+    (labels ((clause-head (clause accepted previous place)
+               ;; Return the head of CLAUSE, or refuse it in PLACE.
+               (unless (and (consp clause) (proper-list-p clause) (keywordp (first clause)))
+                 (function-spec-error
+                  clause (format nil "expected ~A clause headed by a keyword" place)))
+               (let ((head (first clause)))
+                 (unless (member head accepted)
+                   (function-spec-error
+                    clause
+                    (format nil "~S is not supported in ~A; ~A accepts ~{~S~^, ~}"
+                            head place place accepted)))
+                 (when (member head previous)
+                   (function-spec-error
+                    clause (format nil "~S appears more than once in ~A" head place)))
+                 head))
+             (read-clause (head clause)
+               (ecase head
+                 (:when
+                  (unless (= 2 (length clause))
+                    (function-spec-error clause ":when takes exactly one form"))
+                  (setf when-clause clause))
+                 (:returns
+                  (unless (= 2 (length clause))
+                    (function-spec-error clause ":returns takes exactly one spec form"))
+                  (let ((form (second clause)))
+                    (when (and (consp form) (symbolp (first form))
+                               (string= "VALUES" (symbol-name (first form))))
+                      (normalize-return-declaration form))
+                    (when (null form)
+                      ;; The same rule the contract-level :RETURNS has: NIL is the type
+                      ;; with no members, so this case would report every value as a
+                      ;; violation, including the NIL its author meant.
+                      (function-spec-error
+                       clause "nothing satisfies the empty type NIL; write NULL instead"))
+                    (setf returns form)))
+                 (:signals
+                  (unless (and (= 2 (length clause)) (second clause))
+                    (function-spec-error clause ":signals takes exactly one non-NIL spec form"))
+                  (setf signals (second clause)))
+                 (:either
+                  (dolist (inner (rest clause))
+                    (let ((inner-head (clause-head inner
+                                                   '(:returns :signals :post :post-values)
+                                                   either-seen "an :either")))
+                      (push inner-head either-seen)
+                      (read-clause inner-head inner)))
+                  (unless (and returns signals
+                               (member :returns either-seen) (member :signals either-seen))
+                    (function-spec-error
+                     clause ":either requires exactly one :returns and one :signals")))
+                 (:state-post
+                  (unless (rest clause)
+                    (function-spec-error clause ":state-post requires at least one form"))
+                  (setf state-post (named-clause-forms clause (rest clause) :state-post
+                                                       condition-names)))
+                 (:post (setf post (named-clause-forms clause (rest clause) :post
+                                                       condition-names)))
+                 (:post-values
+                  (unless (and (>= (length clause) 3) (proper-list-p (second clause)))
+                    (function-spec-error
+                     clause ":post-values requires a names list and predicate forms"))
+                  (setf post-values (second clause)
+                        post (named-clause-forms clause (cddr clause) :post
+                                                 condition-names))))))
+      (dolist (clause body)
+        (let ((head (clause-head clause *function-case-clause-keywords* seen "a case")))
+          (push head seen)
+          (read-clause head clause))))
     (unless when-clause
       (function-spec-error case-form "every case requires exactly one (:when FORM) condition"))
-    (unless (or returns signals)
-      (function-spec-error case-form "a case requires exactly one of :returns and :signals"))
-    (when (and returns signals)
-      (function-spec-error case-form "a case requires exactly one of :returns and :signals"))
-    (when (and (member :post seen) (member :post-values seen))
+    (if (member :either seen)
+        (when (intersection '(:returns :signals :post :post-values) seen)
+          (function-spec-error
+           case-form
+           ":returns, :signals, :post and :post-values belong inside :either, not beside it"))
+        (unless (eq (null returns) (not (null signals)))
+          (function-spec-error
+           case-form
+           "a case requires exactly one of :returns, :signals and :either")))
+    (when (or (subsetp '(:post :post-values) seen)
+              (subsetp '(:post :post-values) either-seen))
       ;; The same rule the contract-level clauses have: letting :post-values win
       ;; because it was written last would silently drop the other predicate.
       (function-spec-error case-form ":post and :post-values are exclusive"))
@@ -337,6 +369,7 @@ exactly as the contract-level clause does."
                                      (call-declaration-variables args)))
     (list :name name :documentation documentation
           :when (second when-clause)
+          :outcome-kind (cond ((member :either seen) :either) (returns :returns) (t :signals))
           :returns returns :signals signals :post post :post-values post-values
           :state-post state-post
           :condition-names condition-names
@@ -856,6 +889,7 @@ CAPTURES are the contract's capture names, which the guard, the postcondition
 and the state-post may all read."
   (let* ((post (getf case :post))
          (post-values (getf case :post-values))
+         (kind (getf case :outcome-kind))
          (returns (getf case :returns))
          (signals (getf case :signals))
          (state-post (getf case :state-post))
@@ -867,8 +901,9 @@ and the state-post may all read."
         ',when-form ,predicate ',references
         :name ,(getf case :name)
         :documentation ,(getf case :documentation)
-        :outcome-kind ,(if returns :returns :signals)
+        :outcome-kind ,kind
         :outcome-spec ',(or returns signals)
+        :signal-spec ',(when (eq :either kind) signals)
         :postconditions ',post
         :postcondition-function ,(expand-postcondition-function
                                   post post-values variables result captures)
@@ -1033,9 +1068,13 @@ cannot be shrunk, replayed from a past result or persisted as an artifact.
 :CASES names the behaviour required of each admitted input, instead of one
 outcome for all of them.  :CASES appears at most once and holds one or more
 (:NAME [DOCSTRING] (:WHEN FORM) OUTCOME) cases; NAME is a unique keyword,
-:WHEN takes exactly one form, and OUTCOME is exactly one of (:RETURNS SPEC) or
-(:SIGNALS SPEC).  A :RETURNS case may add :POST or :POST-VALUES with the rules
-above; a :SIGNALS case may not, in this version.  :ARGS, :ARGS-GENERATOR and the
+:WHEN takes exactly one form, and OUTCOME is exactly one of (:RETURNS SPEC),
+(:SIGNALS SPEC) or (:EITHER (:RETURNS SPEC) (:SIGNALS SPEC)).  A :RETURNS case
+may add :POST or :POST-VALUES with the rules above; a :SIGNALS case may not, in
+this version.  An :EITHER admits a return and an error: a returned value must
+satisfy its :RETURNS and the :POST or :POST-VALUES written inside it, and an error
+its :SIGNALS.  It is for an outcome the documentation leaves open, never a way to
+accept an error a check reported.  :ARGS, :ARGS-GENERATOR and the
 common :PRE stay on the contract; a case cannot declare its own, nest :CASES,
 or use :ELSE or a priority.
 
