@@ -381,13 +381,16 @@ Nested datums sit under :ERRORS (a conjunction, a reference, a field) or under t
         errors))
 
 (defun errors-establish-mismatch-p (errors)
-  "Does the refusal have a reason independent of a predicate signalling an error?
+  "Does the refusal have a reason independent of a failed callback?
 One failed requirement suffices for a conjunction, collection or record. Refusing
 a disjunction requires such a reason in every branch. Only inspect diagnostics
-already produced by the check, preserving short-circuiting and predicate counts."
+already produced by the check, preserving short-circuiting and callback counts."
   (some (lambda (datum)
           (case (getf datum :kind)
             (:predicate-errored nil)
+            ;; Keyword lookup checks plist structure. Use the failing tag reader
+            ;; itself, since a failed object field can expect a tagged union.
+            (:reader-errored (keywordp (getf datum :tag-reader)))
             (:no-branch-matched
              (every (lambda (branch) (errors-establish-mismatch-p (getf branch :errors)))
                     (getf datum :branches)))
@@ -977,10 +980,10 @@ nothing about OBJECT."
 (defun read-union-tag (value designator)
   "Return (values OK TAG CONDITION) reading VALUE's tag through DESIGNATOR.
 
-OK is NIL when the reader signalled; CONDITION then describes it.  A tag that
-cannot be read is a fact about the value, so it is reported as :READER-ERRORED
-rather than treated as an absent tag.  VALIDATION-DEPTH-EXCEEDED from a check the
-reader itself started propagates, as it does from a predicate."
+OK is NIL when the reader signals an error. CONDITION then describes the failure
+reported as :READER-ERRORED. Only a successful read can establish that no branch
+matches. VALIDATION-DEPTH-EXCEEDED from a check the reader itself started
+propagates, as it does from a predicate."
   (handler-case
       (values t (read-tag-value value designator) nil)
     ((and error (not (or undefined-function program-error validation-depth-exceeded)))
@@ -1014,6 +1017,7 @@ branch."
       (multiple-value-bind (ok tag condition) (read-union-tag value designator)
         (if (not ok)
             (list (error-datum :reader-errored path value :expected expected
+                               :tag-reader designator
                                :condition-type (type-of condition)
                                :condition-report (condition-report-text condition)))
             (let ((index (position tag tags :test #'eql)))

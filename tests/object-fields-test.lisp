@@ -147,6 +147,46 @@
       (ok (handler-case (progn (validp spec (make-instance 'object-user :id 1)) nil)
             (undefined-function () t))))))
 
+(deftest negated-object-of-needs-a-mismatch-independent-of-a-reader-error
+  (let ((user (make-instance 'object-user :id 1))
+        (form '(object-of object-user (:required (object-noisy-reader integer)))))
+    (dolist (negated (list `(not ,form) `(not (not ,form))))
+      (let* ((spec (normalize-spec-form negated))
+             (data (explain-data spec user))
+             (datum (first (getf data :errors))))
+        (ok (not (validp spec user)))
+        (ok (not (getf data :valid)))
+        (ok (eq :reader-errored (getf datum :kind)))
+        (ok (eq 'simple-error (getf datum :condition-type)))
+        (ok (equal '(object-noisy-reader) (getf datum :field-path)))))
+    (testing "a different field can establish a mismatch even when the reader fails"
+      (dolist (other '((object-user-id string) (object-user-nickname string)))
+        (ok (validp (normalize-spec-form
+                     `(not (object-of object-user (:required (object-noisy-reader integer)
+                                                             ,other))))
+                    user))))
+    (testing "the same unbound slot has different roles as a required field and a tag"
+      (ok (validp (normalize-spec-form
+                   '(not (object-of object-user (:required (object-user-nickname string)))))
+                  user))
+      (let* ((spec (normalize-spec-form '(not (tagged-by object-user-nickname (:known t)))))
+             (datum (first (getf (explain-data spec user) :errors))))
+        (ok (not (validp spec user)))
+        (ok (eq :reader-errored (getf datum :kind)))))
+    (testing "a keyword tag in the field spec cannot classify a failing object reader"
+      (flet ((check (reader)
+               (validp (normalize-spec-form
+                        `(not (object-of object-user
+                               (:required (,reader (tagged-by :kind (:a t)))))))
+                       user)))
+        (ok (not (check 'object-noisy-reader)))
+        (ok (check 'object-user-id))))
+    (testing "an optional unbound slot does not establish a mismatch"
+      (let ((spec (normalize-spec-form
+                   '(not (object-of object-user (:required (object-noisy-reader integer))
+                                    (:optional (object-user-nickname string)))))))
+        (ok (not (validp spec user)))))))
+
 (deftest object-of-introspection-and-digest
   (let* ((form '(object-of object-user
                  (:required (object-user-id integer))
