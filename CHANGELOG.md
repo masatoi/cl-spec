@@ -37,6 +37,18 @@
   answers `:outcome :either`. Other contracts keep their digests, reports and
   failure identities.
   [Issue #244](https://github.com/masatoi/cl-spec/issues/244)
+- Bind the primary return value when a local macro or symbol macro introduces
+  `result` in `:post` or `:post-values`, including inside a case. An enclosing
+  variable could reverse the verdict. Recompile affected `defspec-function`
+  declarations to pick up the fix.
+- Preserve a `:predicate-errored` diagnostic through `not`. A predicate that
+  returns NIL can satisfy a negation. A predicate that signals an error cannot
+  make an unexpected target error pass a `:signals` or `:either` check.
+- Keep the caller's `*registry*` visible to callbacks in `check-requirements`,
+  as in `check-contracts`. The selected registry still supplies the declarations.
+- Use the registry selected by `generator-for` for nested references and custom
+  generators even when a compilation context is supplied. Pass the registry
+  with `:registry` on `generator-for` if it differs from `*registry*`.
 
 ## v1.2.0
 
