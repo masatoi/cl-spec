@@ -111,10 +111,40 @@
       (ok (eq :predicate-errored
               (getf (first (getf (function-check-result-explanation result) :errors)) :kind))))))
 
+(defvar *predicate-calls* 0)
+
 (defun broken-condition-predicate (condition)
   "Fail while checking a condition, without satisfying the contract."
   (declare (ignore condition))
+  (incf *predicate-calls*)
   (error "predicate failed"))
+
+(deftest a-negated-broken-predicate-cannot-satisfy-an-error-contract
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec classifier (satisfies broken-condition-predicate))
+    (dolist (either-p '(nil t))
+      (if either-p
+          (defspec-function raise-type-error
+            (:cases (:any (:when t)
+                          (:either (:returns integer)
+                                   (:signals (and (type type-error) (not classifier)))))))
+          (defspec-function raise-type-error (:signals (not classifier))))
+      (let* ((*predicate-calls* 0)
+             (direct (cl-spec:check-call 'raise-type-error nil))
+             (observation (cl-spec:call-check-result-observation direct)))
+        (ok (eq :error (cl-spec:call-check-result-status direct)))
+        (ok (eq :condition-spec (cl-spec:trial-observation-reason observation)))
+        (ok (eq *last-condition* (cl-spec:trial-observation-condition observation)))
+        (ok (= 1 *predicate-calls*)))
+      (let* ((*predicate-calls* 0)
+             (result (check-function 'raise-type-error :seed 127 :trials 1))
+             (errors (getf (function-check-result-explanation result) :errors)))
+        (ok (eq :error (property-result-status result)))
+        (ok (eq :condition-spec (function-check-result-failure-reason result)))
+        (ok (eq *last-condition* (property-result-condition result)))
+        (ok (eq :predicate-errored
+                (getf (first (if either-p (getf (first errors) :errors) errors)) :kind)))
+        (ok (= 1 *predicate-calls*))))))
 
 (deftest signals-preconditions-still-gate-the-target
   (let ((*registry* (make-hash-table-registry)))

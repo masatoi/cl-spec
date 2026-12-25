@@ -176,6 +176,27 @@
     (ok (null (errors-for '(nullable integer) 1)))
     (ok (errors-for '(nullable integer) "x"))))
 
+(deftest negation-requires-an-ordinary-mismatch
+  (let* ((form '(not (satisfies plusp)))
+         (spec (normalize-spec-form form)))
+    (ok (cl-spec:validp spec -1))
+    (ok (not (cl-spec:validp spec 1)))
+    (ok (not (cl-spec:validp spec "no number")))
+    (dolist (nested (list form `(not ,form) `(not (not ,form))))
+      (let ((datum (first (errors-for nested "no number"))))
+        (ok (eq :predicate-errored (getf datum :kind)))
+        (ok (eq 'plusp (getf datum :predicate))))))
+  (testing "a failed disjunction keeps the predicate diagnostic under NOT"
+    (let* ((form '(not (or integer (and string (satisfies plusp)))))
+           (datum (first (errors-for form "oops")))
+           (branch (second (getf datum :branches)))
+           (conjunct (first (getf branch :errors))))
+      (ok (eq :no-branch-matched (getf datum :kind)))
+      (ok (eq :predicate-errored (getf (first (getf conjunct :errors)) :kind)))))
+  (testing "an independently matching alternative still suffices"
+    (ok (null (errors-for '(or (not (satisfies plusp)) string) "ok")))
+    (ok (null (errors-for '(not (and integer (satisfies plusp))) "skipped")))))
+
 (deftest collections-report-the-failing-position
   (testing "LIST-OF rejects a non list"
     (ok (eq :not-a-list (getf (first (errors-for '(list-of integer) 5)) :kind))))

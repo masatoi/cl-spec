@@ -26,7 +26,6 @@
                 #:range-constraints
                 #:instance-of-spec
                 #:instance-of-spec-class-name
-                #:bounded-collection-spec
                 #:collection-spec-min-length
                 #:collection-spec-max-length
                 #:collection-spec-unique-p
@@ -369,15 +368,13 @@ one, ERRORS are returned as they are."
                                                        :errors (render-unread-paths errors)))
                                                descriptors (nreverse branch-errors)))))))))
 
-(defun errors-mention-cycle-p (errors)
-  "Return true when a :CYCLIC-VALUE datum occurs anywhere in ERRORS.
-
-Nested datums sit under :ERRORS (a conjunction, a reference, a field) or under the
-:ERRORS of each of a disjunction's :BRANCHES."
+(defun errors-block-negation-p (errors)
+  "A cycle or a predicate that errored cannot establish a match through NOT.
+Inspect only diagnostic children, including the branches of a failed disjunction."
   (some (lambda (datum)
-          (or (eq :cyclic-value (getf datum :kind))
-              (errors-mention-cycle-p (getf datum :errors))
-              (some (lambda (branch) (errors-mention-cycle-p (getf branch :errors)))
+          (or (member (getf datum :kind) '(:cyclic-value :predicate-errored))
+              (errors-block-negation-p (getf datum :errors))
+              (some (lambda (branch) (errors-block-negation-p (getf branch :errors)))
                     (getf datum :branches))))
         errors))
 
@@ -389,8 +386,7 @@ Nested datums sit under :ERRORS (a conjunction, a reference, a field) or under t
         (cond
           ((null errors)
            (list (error-datum :negation-failed path value :expected expected)))
-          ;; Negation preserves a cyclic refusal wherever validation enters the cycle.
-          ((errors-mention-cycle-p errors) errors)
+          ((errors-block-negation-p errors) errors)
           (t nil))))))
 
 (defmethod compile-node ((spec nullable-spec) context)
