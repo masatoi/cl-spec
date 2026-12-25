@@ -381,13 +381,16 @@ Nested datums sit under :ERRORS (a conjunction, a reference, a field) or under t
         errors))
 
 (defun errors-establish-mismatch-p (errors)
-  "Does the refusal have a reason independent of a predicate or reader error?
+  "Does the refusal have a reason independent of a failed callback?
 One failed requirement suffices for a conjunction, collection or record. Refusing
 a disjunction requires such a reason in every branch. Only inspect diagnostics
 already produced by the check, preserving short-circuiting and callback counts."
   (some (lambda (datum)
           (case (getf datum :kind)
-            ((:predicate-errored :reader-errored) nil)
+            (:predicate-errored nil)
+            ;; Keyword lookup checks plist structure. Use the failing tag reader
+            ;; itself, since a failed object field can expect a tagged union.
+            (:reader-errored (keywordp (getf datum :tag-reader)))
             (:no-branch-matched
              (every (lambda (branch) (errors-establish-mismatch-p (getf branch :errors)))
                     (getf datum :branches)))
@@ -1014,6 +1017,7 @@ branch."
       (multiple-value-bind (ok tag condition) (read-union-tag value designator)
         (if (not ok)
             (list (error-datum :reader-errored path value :expected expected
+                               :tag-reader designator
                                :condition-type (type-of condition)
                                :condition-report (condition-report-text condition)))
             (let ((index (position tag tags :test #'eql)))

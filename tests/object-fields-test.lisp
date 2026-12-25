@@ -173,6 +173,14 @@
              (datum (first (getf (explain-data spec user) :errors))))
         (ok (not (validp spec user)))
         (ok (eq :reader-errored (getf datum :kind)))))
+    (testing "a keyword tag in the field spec cannot classify a failing object reader"
+      (flet ((check (reader)
+               (validp (normalize-spec-form
+                        `(not (object-of object-user
+                               (:required (,reader (tagged-by :kind (:a t)))))))
+                       user)))
+        (ok (not (check 'object-noisy-reader)))
+        (ok (check 'object-user-id))))
     (testing "an optional unbound slot does not establish a mismatch"
       (let ((spec (normalize-spec-form
                    '(not (object-of object-user (:required (object-noisy-reader integer))

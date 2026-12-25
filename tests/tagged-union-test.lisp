@@ -18,6 +18,7 @@
 
 (defun outcome-kind (value)
   "A function tag reader for the canonical plist discriminator."
+  (check-type value list)
   (getf value :kind))
 
 (defun accepts-p (form value)
@@ -113,7 +114,7 @@
             (undefined-function () t))))))
 
 (deftest negated-tagged-by-distinguishes-an-unreadable-tag-from-an-unknown-tag
-  (let* ((form (outcome-union-form))
+  (let* ((form (outcome-union-form 'outcome-kind))
          (spec (normalize-spec-form `(not ,form)))
          (data (explain-data spec 42)))
     (ok (not (validp spec 42)))
@@ -126,6 +127,19 @@
       (ok (not (validp (normalize-spec-form `(not (or string ,form))) 42))))
     (testing "a matching alternative still suffices"
       (ok (validp (normalize-spec-form `(or ,form integer)) 42)))))
+
+(deftest a-failed-keyword-tag-lookup-establishes-a-plist-mismatch
+  (let* ((form '(tagged-by :kind (:a t)))
+         (negated (normalize-spec-form `(not ,form)))
+         (record (normalize-spec-form '(not (plist (:required (:kind (member :a))))))))
+    (dolist (value '(42 "text" (:kind) (:kind . :a) nil (:kind :b) (:kind :a)))
+      (let ((expected (validp record value)))
+        (ok (eq expected (validp negated value)))
+        (ok (eq expected (getf (explain-data negated value) :valid)))))
+    (let ((datum (first (getf (explain-data (normalize-spec-form form) 42) :errors))))
+      (ok (eq :reader-errored (getf datum :kind)))
+      (ok (eq :kind (getf datum :tag-reader))))
+    (ok (validp (normalize-spec-form `(not (or string ,form))) 42))))
 
 (deftest tagged-by-keyword-reader-terminates-on-a-circular-plist
   (let ((spec (normalize-spec-form (outcome-union-form)))
@@ -195,6 +209,13 @@
                                   (:closed t))))))
          (signature (lambda (value)
                       (failure-signature :return-spec (explain-data spec value) nil))))
+    (testing "the tag reader occurs once in the signature, inside the expected descriptor"
+      (let* ((data (explain-data spec 42))
+             (current (failure-signature :return-spec data nil))
+             (legacy (copy-list (first (getf data :errors)))))
+        (ok (eq :kind (getf (getf legacy :expected) :tag-reader)))
+        (ok (remf legacy :tag-reader))
+        (ok (equal current (failure-signature :return-spec (list :errors (list legacy)) nil)))))
     (ok (not (equal (funcall signature '(:kind :left :value "bad"))
                     (funcall signature '(:kind :right :value 1)))))
     (ok (equal (funcall signature '(:kind :left :value "bad"))

@@ -1054,9 +1054,13 @@ branchは1つ以上必要である。SPECは通常のspec formで、子IRとし�
 
 tag readerは、keywordなら値のplist entryを`getf`で読む。それ以外のsymbol/関数は
 object readerと同じく一引数readerとして値に適用する。tagの読み取りに失敗した場合は
-`:reader-errored`とし、この診断だけでは`not`は成功しない。tag readerの
-`unbound-slot`も読み取り失敗になる。`undefined-function`・`program-error`と
-`validation-depth-exceeded`は伝播させる。
+`:reader-errored`の`:tag-reader`に、そのkeywordまたは関数指定子を記録する。
+`undefined-function`・`program-error`と`validation-depth-exceeded`は伝播させる。
+
+keywordでの読み取りに失敗すれば、値が要求されたplistの形を満たさないと分かる。
+従来どおり`(not (tagged-by :kind (:a t)))`は数値の42を受理する。
+関数での読み取りに失敗した場合は、そのエラーだけでは`not`は成功しない。
+tag readerが通知する`unbound-slot`も関数での読み取り失敗に含む。
 
 意味論は「tagで分岐を選び、その分岐だけを検証する」である。tagがbranch名と一致すれば
 そのbranchのSPECだけを検証し、返るエラーには`:branch NAME`を付ける。どのbranchにも
@@ -1751,12 +1755,12 @@ conditionのslot検査には名前付きの`satisfies`述語を用いる。
 - warning・非errorのsignalは通常のCLの動作を保ち、この契約を満たさない。
   target内部で処理されて外へ出ないerrorも対象外。
 - specの解決・検査はtarget捕捉境界の外で行う。通常のvalidationと同様に、
-  `not`は述語がNILを返した場合には成功する。述語やreaderのエラー
+  `not`は述語がNILを返した場合には成功する。述語やreader関数のエラー
   （`:predicate-errored`・`:reader-errored`）だけが不一致の根拠なら、否定を重ねても
   診断を保持し、元のtargetのconditionとともに`:error / :condition-spec`として報告する。
-  コレクションの別の要素や必須キーの欠落などで
-  独立に不一致が確定すれば、否定は成功する。`or`の否定には、すべての枝で独立に
-  不一致が確定する必要がある。循環値の診断がある場合は従来どおり否定でも拒否する。
+  コレクションの別の要素、必須キーの欠落、keywordによるplistの読み取り失敗（§9.5）
+  などで独立に不一致が確定すれば、否定は成功する。`or`の否定には、すべての枝で
+  独立に不一致が確定する必要がある。`:cyclic-value`の診断がある場合は否定でも拒否する。
   この規則は`:either`内の`:signals`にも適用する。未定義の述語・readerや引数個数の誤りは
   従来どおり伝播し、期待errorとして成功扱いしない。
 

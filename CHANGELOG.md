@@ -41,11 +41,12 @@
   `result` in `:post` or `:post-values`, including inside a case. An enclosing
   variable could reverse the verdict. Recompile affected `defspec-function`
   declarations to pick up the fix.
-- Preserve `:predicate-errored` and `:reader-errored` diagnostics through `not`
-  when the mismatch depends on those errors. A failing predicate, `object-of`
-  field reader or `tagged-by` tag reader could otherwise make a `:signals` or
-  `:either` check pass. An independent mismatch, such as a required key missing
-  from a record, can still establish the negation.
+- Preserve diagnostics through `not` when the only reason for a mismatch is
+  an error in a predicate, an `object-of` field reader or a `tagged-by` reader
+  function. These errors could make a `:signals` or `:either` check pass.
+  An independent mismatch still suffices. A keyword tag such as `:kind` still
+  requires a readable plist, so `(not (tagged-by :kind (:a t)))` accepts 42.
+  The `:reader-errored` diagnostic for a tag now identifies its `:tag-reader`.
 - Keep the caller's `*registry*` visible to callbacks in `check-requirements`,
   as in `check-contracts`. The selected registry still supplies the declarations.
 - Use the registry selected by `generator-for` for nested references and custom

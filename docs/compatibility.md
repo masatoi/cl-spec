@@ -40,16 +40,24 @@ primary return value as `result`. Recompile affected declarations after
 upgrading. Their stored source forms and declaration digests stay the same.
 
 In `(not (satisfies predicate))`, a NIL return from the predicate establishes
-a match. A predicate or reader error alone cannot establish a mismatch, so
-negation preserves the `:predicate-errored` or `:reader-errored` diagnostic.
-This applies to `object-of` field readers and `tagged-by` tag readers, including
-keyword lookup on an unreadable plist. A required unbound object slot or a
-successfully read tag with no matching branch still establishes a mismatch.
+a match. An error in a predicate or reader function alone cannot establish a
+mismatch, so negation preserves the `:predicate-errored` or `:reader-errored`
+diagnostic. This applies to `object-of` field readers and `tagged-by` reader
+functions. A required unbound object slot or a successfully read tag with no
+matching branch still establishes a mismatch.
+
+A keyword tag checks plist structure directly. As before,
+`(not (tagged-by :kind (:a t)))` accepts 42 because 42 cannot be read as a
+plist. An error reading a tag now includes `:tag-reader` in the
+`:reader-errored` datum, identifying the keyword or function designator.
+Failure signatures keep the reader in the existing `:expected` descriptor,
+so the added diagnostic key does not change the identity of a saved failure.
 
 An independent mismatch still counts. For example,
 `(not (list-of (satisfies plusp)))` accepts `(-1 "x")` because of -1 and
 refuses `(1 "x")`. Negating an `or` requires an independent mismatch in every
-branch. A matching branch still suffices for `or`. Cycles still block negation.
+branch. A matching branch still suffices for `or`. A `:cyclic-value` diagnostic
+still blocks negation.
 The same rules apply to condition specs in `:signals` and `:either`.
 
 Earlier versions accepted `(range nil 0 1)` as a real interval. This form now

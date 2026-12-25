@@ -1421,8 +1421,10 @@ macro expansions would need the lint exemption that file carries."
                         cl-spec/src/function-spec::*failure-shape-containers*))
           ;; :EXPECTED-BASE-TYPE supplements the bounds-only range descriptor.
           ;; V1 failure signatures predate this detail.
+          ;; :TAG-READER identifies the failing operation for negation. The
+          ;; :EXPECTED descriptor already carries the reader in the signature.
           (omitted '(:actual :actual-length :path :condition-report :key
-                     :actual-test :observed-tag :actual-count :expected-base-type)))
+                     :actual-test :observed-tag :tag-reader :actual-count :expected-base-type)))
       (dolist (form '((type integer) (range 0 10) (member 1 2) (satisfies oddp)
                       (satisfies demo-noisy-predicate) (list-of integer)
                       (vector-of integer) (tuple integer string) (not integer)
@@ -1491,6 +1493,7 @@ macro expansions would need the lint exemption that file carries."
       (testing "the audit itself saw the keys it is meant to check"
         (ok (member :kind seen))
         (ok (member :expected-base-type seen))
+        (ok (member :tag-reader seen))
         (ok (member :actual seen))
         (ok (member :field-path seen))
         (ok (member :minimum-length seen))
