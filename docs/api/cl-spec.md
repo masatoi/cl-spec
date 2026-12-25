@@ -567,6 +567,7 @@ Only generated trials and their shrink candidates run fixture setup and cleanup.
 *Function* · `(target &key (seeds (quote (:fresh))) profile trials options (registry *registry*))`
 
 Execute TARGET's bound obligations through CHECK-CONTRACTS and return a requirement report.
+REGISTRY selects declarations and their references. Callbacks see the caller's *REGISTRY*.
 SEEDS, PROFILE, TRIALS and OPTIONS are forwarded to the suite runner. Keep the Registry
 and executable code stable during a check. :SUITE holds its original report and :EVIDENCE
 holds saved records for ASSESS-REQUIREMENTS. Each distinct bound definition runs once per seed.
@@ -1027,6 +1028,8 @@ Return a compiled generator for SPEC-DESIGNATOR using the current backend.
 
 ```text
 SPEC-DESIGNATOR is either a symbol naming a registered spec or a spec object.
+REGISTRY selects the root and all references, overriding any :REGISTRY entry in
+CONTEXT. Other entries are forwarded in a shallow copy of the context plist.
 The result is opaque to everything but the backend and GENERATE-VALUE.
 ```
 
