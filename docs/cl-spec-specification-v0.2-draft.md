@@ -59,7 +59,7 @@
 
 ## 0.2 実装状況表
 
-この表は1.2.0の実装状況を示す。公開版ごとの差分は[変更履歴](../CHANGELOG.md)を参照する。
+この表は1.3.0の実装状況を示す。公開版ごとの差分は[変更履歴](../CHANGELOG.md)を参照する。
 2026-09-13（main `502a6f2`）に作り、その後に入った機能の行を足している。
 各機能の正確な意味は、表が指す節と§73.5以降のimplementation addendumを参照する。
 直近の現状整理と残課題の優先順位は§73.5を参照する。
@@ -5497,9 +5497,10 @@ instrumentationの捕捉契約との関係、並行時のseed取得。
 
 ### E. その後の表現力拡張
 
-optional/key/rest、多値、warning・非errorや正常復帰との選択を許すsignals契約、
-generic function instrumentationは、
-A〜Cの意味論と結果protocolが固まってから追加する。
+optional/key/rest引数と固定個数の多値は実装済み（§73.1 D1）。
+正常復帰と指定したerrorのどちらも許す場合は、名前付きケース内で`:either`を使う（§17.2）。
+単独の`:signals`は引き続き指定したerrorを必須とする（§17.1）。
+warningや非errorのsignalを検査する契約とgeneric function instrumentationは今後の課題である。
 引数間参照DSLや制約solverは、実装済みのfunction-level argument-set generatorとは別の拡張である。
 `list-of`/`vector-of`の長さ・一意性制約は実装済み（§9、§68.1）。alist/hash-tableの
 フィールド仕様も実装済みで、`:test`によるキー比較、キー欠落とNIL値の区別、

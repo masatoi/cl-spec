@@ -11,12 +11,15 @@ function specs (`defspec-function`, `check-function`, `check-call`,
 their expanded §73.1 D1 range: required/optional positional, keyword and rest arguments,
 primary or fixed multiple return values, and explicit `:post-values` bindings,
 or a required error outcome via `:signals`. A function spec may instead declare
-named `:cases`, each with one `:when` condition and one required `:returns` or
-`:signals` outcome; selection is exclusive over the inputs the common `:pre`
-admits, zero matches / several matches / a signalling guard are contract-side
-`:case-selection` errors that call no target, per-case calls and never-called
-cases are reported, the selected case name joins the failure identity, and
-case-carrying contracts refuse instrumentation. Expected-error contracts are not
+named `:cases`, each with one `:when` condition and one of `:returns`, `:signals`
+or `:either`. Use `:either` to specify both outcomes when the documentation
+allows either. The checker calls the target once and checks the outcome that
+occurred. Exactly one case must match each input the common `:pre` admits.
+Zero matches, several matches or a signalling guard produce a contract-side
+`:case-selection` error without calling the target. Reports include per-case
+calls and never-called cases, plus `:returned` and `:signaled` counts for
+`:either` cases. The selected case name joins the failure identity.
+Case-carrying contracts refuse instrumentation. Expected-error contracts are not
 supported by runtime instrumentation. A function spec may also declare a
 top-level `:capture` of ordered `(NAME FORM)` bindings observed before the call
 and a `:state-post` (top-level for a case-less contract, or inside each case)
