@@ -415,6 +415,85 @@ instead turned a claim that is false for every input into a tautology.")
         (ok (funcall predicate 1))
         (ok (not (funcall predicate -1)))))))
 
+(deftest postcondition-macros-see-the-target-result
+  (let ((*registry* (make-hash-table-registry)))
+    (dolist (result '(1 -1))
+      (let* ((input (- result))
+             (expected (if (plusp input) :passed :failed)))
+        (if (plusp input) (defspec only-input (member 1)) (defspec only-input (member -1)))
+        (flet ((check ()
+                 (ok (eq expected (cl-spec:call-check-result-status
+                                   (cl-spec:check-call 'demo-identity (list input)))))
+                 (ok (eq expected (property-result-status
+                                   (check-function 'demo-identity :seed 40 :trials 1))))))
+          (macrolet ((positive-return () '(plusp result)))
+            (defspec-function demo-identity
+              (:args (x only-input)) (:returns integer) (:post (positive-return)))
+            (check)
+            (ok (equal '((positive-return))
+                       (function-spec-postconditions (find-function-spec 'demo-identity))))
+            (defspec-function demo-identity
+              (:args (x only-input)) (:returns integer)
+              (:post (integerp result) (positive-return)))
+            (check)
+            (defspec-function demo-identity
+              (:args (x only-input)) (:returns (values integer))
+              (:post-values (answer) (= x answer) (positive-return)))
+            (check)
+            (defspec-function demo-identity
+              (:args (x only-input))
+              (:cases (:one (:when t) (:returns integer) (:post (positive-return)))))
+            (check)
+            (defspec-function demo-identity
+              (:args (x only-input))
+              (:cases (:one (:when t)
+                            (:either (:returns integer) (:post (positive-return))
+                                     (:signals (type simple-error))))))
+            (check))
+          (symbol-macrolet ((positive-return (plusp result)))
+            (defspec-function demo-identity
+              (:args (x only-input))
+              (:cases (:one (:when t) (:returns (values integer))
+                            (:post-values (answer) (= answer x) positive-return))))
+            (check))
+          (defspec-function demo-identity
+            (:args (x only-input)) (:returns integer)
+            (:post (let ((quote 0)) (< quote result))))
+          (check))))))
+
+(defvar *post-macro-expansions* 0)
+
+#+(or sbcl ccl ecl abcl clisp)
+(deftest expanded-postconditions-respect-lexical-scope
+  (macrolet ((hidden () '(plusp result))
+             (foreign () 'cl-spec/tests/function-spec-test/stash:result)
+             (refused-p (definition &environment environment)
+               (handler-case (progn (macroexpand-1 definition environment) nil)
+                 (invalid-function-spec-form () t))))
+    (ok (refused-p (defspec-function demo-identity (:args (x integer)) (:post (foreign)))))
+    (ok (refused-p (defspec-function demo-identity (:args (count integer)) (:post (hidden)))))
+    (ok (refused-p (defspec-function demo-identity (:args (result integer)) (:post (hidden)))))
+    (let ((*registry* (make-hash-table-registry)))
+      (defspec-function demo-identity
+        (:args (x integer))
+        (:post (let ((result 1)) (declare (ignorable result)) (hidden))))
+      (ok (eq :passed (cl-spec:call-check-result-status
+                       (cl-spec:check-call 'demo-identity '(-1)))))))
+  (let ((*registry* (make-hash-table-registry)) (*post-macro-expansions* 0))
+    (funcall
+     (compile nil
+              '(lambda ()
+                 (macrolet ((measured ()
+                              (incf *post-macro-expansions*)
+                              '(plusp result)))
+                   (let ((result 1))
+                     (declare (ignorable result))
+                     (defspec-function demo-identity
+                       (:args (x integer)) (:returns integer) (:post (measured))))))))
+    (ok (= 1 *post-macro-expansions*))
+    (ok (eq :failed (cl-spec:call-check-result-status
+                     (cl-spec:check-call 'demo-identity '(-1)))))))
+
 (defun demo-clamp (value low high)
   "Return VALUE limited to the closed interval [LOW, HIGH]."
   (cond ((< value low) low)

@@ -688,63 +688,68 @@ the clause family so a failure cannot be mistaken for one of another family."
                 value)
            (values nil ,index ,tag)))))
 
-(defun post-result-symbol (post variables)
-  "Return the symbol :POST binds to the return value for VARIABLES.
-
-Refuses a postcondition that cannot tell which symbol names the return value, and
-a parameter that collides with it.  Shared by the contract-level :POST and each
-case's :POST, so one rule governs both and neither can be loosened alone.
-
-Every symbol named RESULT that occurs has to be the one being bound.  The
-candidate is found through the parameters, which is a proxy for the package the
-:POST text was read in and not always a good one: a parameter named by a
-COMMON-LISP symbol (COUNT, LIST, TYPE) sends the lookup to a package with no
-RESULT at all, and one written in another package sends it somewhere the author
-never meant.  Both used to end the same way -- the return value bound to a
-gensym, the author's RESULT left free or, worse, some other package's variable
-captured and the claim compiled into a tautology.  Neither is detectable from the
-result.  Refusing is not the whole answer, but it is never the silent one."
-  (let* ((candidate (return-value-symbol variables))
-         (parameterp (and candidate (member candidate variables) t))
-         (in-post (and candidate (symbol-occurs-p candidate post)))
-         (result (if (and in-post (not parameterp)) candidate (gensym "RESULT"))))
-    (let ((occurring (result-named-symbols post)))
-      (when (and occurring (not (equal occurring (list candidate))))
-        (function-spec-error
-         (cons :post post)
-         (format nil "cannot tell which symbol names the return value: ~
+(defun check-post-result-references (post variables candidate names)
+  "Refuse ambiguous RESULT references in a contract or case postcondition.
+The first parameter's package is only a proxy for the package in which POST
+was read. For example, CL:COUNT has no RESULT in its home package. Leaving
+another package's RESULT free could silently capture an unrelated value."
+  (when (and names (not (equal names (list candidate))))
+    (function-spec-error
+     (cons :post post)
+     (format nil "cannot tell which symbol names the return value: ~
 :post uses ~{~S~^ and ~}, and the contract's own package resolves RESULT to ~
 ~:[nothing~;~:*~S~].  Rename the parameter, or write the postcondition in the ~
 package the return value's name belongs to"
-                 occurring candidate))))
-    (when (and in-post parameterp)
-      (function-spec-error
-       (cons :post post)
-       (format nil "~S is both a parameter and the name :post uses for the ~
+             names candidate)))
+  (when (and names (member candidate variables))
+    (function-spec-error
+     (cons :post post)
+     (format nil "~S is both a parameter and the name :post uses for the ~
 return value"
-               candidate)))
-    result))
+             candidate))))
 
-(defun expand-postcondition-function (post post-values variables result &optional captures)
-  "Return the compiled :POST predicate form, or NIL when POST is empty.
+(defun expand-postcondition-body (post variables captures post-values environment)
+  "Return the expanded predicate body and the symbol to bind to the primary value.
+Expand once with the postcondition's lexical bindings in scope, including a
+tentative RESULT to shadow an enclosing symbol macro. Inspect the body without
+its lambda list so that a reference to an argument named RESULT is visible."
+  (let* ((candidate (return-value-symbol variables))
+         (bindable (and candidate (not (constantp candidate)) (not (member candidate variables))))
+         (parameters (append (when bindable (list candidate)) variables captures
+                             (unless (eq post-values :primary) post-values)))
+         (form `(lambda ,parameters
+                  (declare (ignorable ,@parameters))
+                  ,(expand-postcondition-forms post))))
+    (multiple-value-bind (expanded expanded-p) (expand-guard-lambda form environment)
+      (let* ((body (car (last expanded)))
+             (names (if expanded-p
+                        (remove-if-not (lambda (name) (string= "RESULT" (symbol-name name)))
+                                       (guard-free-variables body environment parameters
+                                                             :expanded-p t))
+                        (result-named-symbols post))))
+        (check-post-result-references post variables candidate names)
+        ;; Without a native walker the compiler may still introduce RESULT.
+        (values body (if (and bindable (or names (not expanded-p)))
+                         candidate
+                         (gensym "RESULT")))))))
 
-CAPTURES are the contract's capture names, appended after the parameters so a
-postcondition can compare against a value observed before the call.  With no
-capture the lambda list is exactly what it was, so existing contracts compile
-and run unchanged."
+(defun expand-postcondition-function (post post-values variables captures environment)
+  "Compile a contract or case postcondition, retaining the written forms as source data."
   (when post
-    (if (eq post-values :primary)
-        `(lambda (,result ,@variables ,@captures)
-           (declare (ignorable ,result ,@variables ,@captures))
-           ,(expand-postcondition-forms post))
-        (let ((returned (gensym "RETURNED")))
-          `(lambda (,returned ,@variables ,@captures)
-             (declare (ignorable ,@variables ,@captures))
-             (let ((,result (first ,returned))
-                   ,@(loop for name in post-values for index from 0
-                           collect `(,name (nth ,index ,returned))))
-               (declare (ignorable ,result ,@post-values))
-               ,(expand-postcondition-forms post)))))))
+    (multiple-value-bind (body result)
+        (expand-postcondition-body post variables captures post-values environment)
+      (if (eq post-values :primary)
+          `(lambda (,result ,@variables ,@captures)
+             (declare (ignorable ,result ,@variables ,@captures))
+             ,body)
+          (let ((returned (gensym "RETURNED")))
+            `(lambda (,returned ,@variables ,@captures)
+               (declare (ignorable ,@variables ,@captures))
+               (let ((,result (first ,returned))
+                     ,@(loop for name in post-values for index from 0
+                             collect `(,name (nth ,index ,returned))))
+                 (declare (ignorable ,result ,@post-values))
+                 ,body)))))))
 
 (defun expand-state-post-function (forms variables captures)
   "Return the compiled :STATE-POST predicate form, or NIL when FORMS is empty.
@@ -887,14 +892,13 @@ postcondition and the case state-post are compiled here, at macroexpansion
 time, because §60 forbids runtime EVAL and a stored form cannot be run later.
 CAPTURES are the contract's capture names, which the guard, the postcondition
 and the state-post may all read."
-  (let* ((post (getf case :post))
-         (post-values (getf case :post-values))
-         (kind (getf case :outcome-kind))
-         (returns (getf case :returns))
-         (signals (getf case :signals))
-         (state-post (getf case :state-post))
-         (when-form (getf case :when))
-         (result (post-result-symbol post variables)))
+  (let ((post (getf case :post))
+        (post-values (getf case :post-values))
+        (kind (getf case :outcome-kind))
+        (returns (getf case :returns))
+        (signals (getf case :signals))
+        (state-post (getf case :state-post))
+        (when-form (getf case :when)))
     (multiple-value-bind (predicate references)
         (expand-guard-check when-form variables captures post-values environment)
       `(make-function-case-with-guard
@@ -906,7 +910,7 @@ and the state-post may all read."
         :signal-spec ',(when (eq :either kind) signals)
         :postconditions ',post
         :postcondition-function ,(expand-postcondition-function
-                                  post post-values variables result captures)
+                                  post post-values variables captures environment)
         :post-value-variables ',post-values
         :state-postconditions ',state-post
         :state-postcondition-function ,(expand-state-post-function
@@ -940,7 +944,6 @@ read but never checked."
            (candidate (return-value-symbol variables))
            (parameterp (and candidate (member candidate variables) t))
            (in-pre (and candidate (symbol-occurs-p candidate pre)))
-           (result (post-result-symbol post variables))
            (capture-names (mapcar #'first capture)))
       (when (and in-pre (not parameterp))
         (function-spec-error
@@ -978,8 +981,8 @@ read but never checked."
                              ,(expand-postcondition-forms
                                pre 0 :cl-spec-pre-form-failure)))
                        :postcondition-function
-                       ,(expand-postcondition-function post post-values variables result
-                                                       capture-names)
+                       ,(expand-postcondition-function post post-values variables
+                                                       capture-names environment)
                        :capture-functions
                        (list ,@(expand-capture-functions capture variables))
                        :state-postconditions ',state-post
