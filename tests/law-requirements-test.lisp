@@ -336,6 +336,30 @@
           (ok (eq :satisfied (getf report :verdict)))
           (ok (= 6 (length (getf report :evidence)))))))))
 
+(deftest requirement-callbacks-see-the-same-registry-as-direct-suite-callbacks
+  (let ((*registry* (make-hash-table-registry))
+        (owner (make-hash-table-registry)))
+    (defspec allowed (member 2))
+    (let ((*registry* owner))
+      (defspec allowed (member 1))
+      (defproperty verifies-effect ((value input))
+        (:about operation)
+        (:trials (:normal 1))
+        (:shrink nil)
+        (cl-spec:validp 'allowed value))
+      (declare-operation))
+    (dolist (accept-p '(nil t))
+      ;; INPUT exists only in OWNER. ALLOWED in the callback belongs to the caller.
+      (let ((*registry* owner))
+        (if accept-p (defspec input (member 2)) (defspec input (member 1))))
+      (let ((suite (cl-spec:check-contracts :names '(verifies-effect)
+                                             :registry owner :seeds '(7)))
+            (report (check-requirements 'operation :registry owner :seeds '(7))))
+        (ok (eq (if accept-p :passed :failed) (getf suite :status)))
+        (ok (eq (getf suite :status) (getf (getf report :suite) :status)))
+        (ok (eq (if accept-p :satisfied :violation) (row-status report)))
+        (ok (eq (if accept-p :satisfied :unsatisfied) (getf report :verdict)))))))
+
 (defun bouncing-operation ()
   (defspec bounce-output integer)
   42)
@@ -357,7 +381,9 @@
       (register-requirements 'bouncing-operation '(output-laws)
                              :bindings '(((:law output-law)
                                           (:function-spec bouncing-operation)))))
-    (let* ((report (check-requirements 'bouncing-operation :seeds '(42) :trials 1
+    ;; Both mutation callbacks intentionally write to the registry under observation.
+    (let* ((*registry* registry)
+           (report (check-requirements 'bouncing-operation :seeds '(42) :trials 1
                                        :registry registry))
            (judgement (first (getf (row report) :evidence))))
       (ok (eq :passed (getf judgement :execution-status)))
