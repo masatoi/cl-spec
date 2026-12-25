@@ -327,6 +327,12 @@ than left to hang the suite."
                                  :registry registry)
                          (validp (normalize-spec-form '(and negated (list-of negated)))
                                  (self-containing-singleton) :registry registry))))))
+    (testing "a cycle still blocks negation alongside an independent type mismatch"
+      (let ((mixed (registry-with '(tree (tuple string tree)))))
+        (ok (equal '(:returned nil)
+                   (within-seconds (2)
+                     (validp (normalize-spec-form '(not tree))
+                             (self-containing-pair) :registry mixed))))))
     (testing "a finite value is still judged by the negation"
       (ok (validp 'negated 5 :registry registry))
       (ok (not (validp 'negated '() :registry registry))))))

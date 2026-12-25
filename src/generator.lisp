@@ -477,16 +477,25 @@ values its own spec rejects.  Shared and circular object graphs are walked once.
       (walk spec))
     spec))
 
+(defun generator-context-p (context)
+  "Recognize a finite plist before copying its spine, leaving backend keys unrestricted."
+  (and (finite-list-p context) (evenp (length context))))
+
 (defun generator-for (spec-designator &key context options (registry *registry*))
   "Return a compiled generator for SPEC-DESIGNATOR using the current backend.
 
 SPEC-DESIGNATOR is either a symbol naming a registered spec or a spec object.
+REGISTRY selects the root and all references, overriding any :REGISTRY entry in
+CONTEXT. Other entries are forwarded in a shallow copy of the context plist.
 The result is opaque to everything but the backend and GENERATE-VALUE."
   (setf registry (check-registry registry 'generator-for))
-  (let ((spec (resolve-spec spec-designator registry)))
+  (check-argument context '(satisfies generator-context-p) 'generator-for :context)
+  (let ((spec (resolve-spec spec-designator registry))
+        (context (copy-list context)))
+    (setf (getf context :registry) registry)
     (validate-definition-tree spec)
     (compile-generator (current-generator-backend) spec
-                       :context (or context (list :registry registry))
+                       :context context
                        :options options)))
 
 (defun sample (spec-designator &key (count 10) seed (branch nil branch-p)

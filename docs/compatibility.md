@@ -35,6 +35,19 @@ meaning. Naming a form adds `:condition-names` to `function-spec-data` and
 changes the declaration digest. It leaves the evaluated forms and the failure
 identity unchanged.
 
+Local macros and symbol macros in `:post` and `:post-values` can refer to the
+primary return value as `result`. Recompile affected declarations after
+upgrading. Their stored source forms and declaration digests stay the same.
+
+In `(not (satisfies predicate))`, a NIL return from the predicate establishes
+a match. A predicate error alone cannot establish a mismatch, so negation
+preserves its `:predicate-errored` diagnostic. An independent mismatch still
+counts. For example, `(not (list-of (satisfies plusp)))` accepts `(-1 "x")`
+because of -1 and refuses `(1 "x")`. Negating an `or` requires an independent
+mismatch in every branch. A matching branch still suffices for `or`. Cycles
+still block negation. The same rules apply to condition specs in `:signals`
+and `:either`.
+
 Earlier versions accepted `(range nil 0 1)` as a real interval. This form now
 signals `invalid-spec-form` during normalization. Use `(range 0 1)` to keep
 the base implicit, or `(range real 0 1)` to declare it explicitly. Both admit
@@ -72,8 +85,15 @@ by name, sorted queries and the property reverse indexes.
 
 The explicit `:registry` selects where cl-spec resolves declarations and their
 references. User callbacks see the caller's dynamic `*registry*`. A callback
-that calls cl-spec with an omitted `:registry` uses that dynamic binding. The
-built-in registry and the conformance suite cover sequential operation.
+that calls cl-spec with an omitted `:registry` uses that dynamic binding.
+This includes callbacks invoked through `check-requirements` and custom generators.
+
+`generator-for` resolves the root and its dependencies in one registry. Its
+`:registry` argument defaults to `*registry*` and takes precedence over any
+`:registry` entry in `:context`. It forwards a shallow copy of the finite
+context plist and leaves the caller's plist intact.
+
+The built-in registry and the conformance suite cover sequential operation.
 Synchronization and recovery inside custom registry methods belong to the
 implementation of that registry. [Registry conformance guide](guides/self-specification-guide.md#7-check-your-own-registry-implementation)
 

@@ -1340,6 +1340,11 @@ Spec自身が`check-it` generatorを直接保持・生成することを必須�
 (run-generated-test backend property &key options)
 ```
 
+`generator-for`は引数`:registry`（既定値は`*registry*`）で指定した登録先から、
+最上位のspec、参照先、custom generatorを一貫して解決する。`:context`は有限の
+plistとし、その浅いコピーの`:registry`を選択した登録先に設定して`compile-generator`に
+渡す。呼び出し元のplistと、生成器本体から見える動的な`*registry*`は変更しない。
+
 `run-generated-test`の`options`には非負整数の`:trials`を必ず指定する。
 戻り値にも実際の生成試行数`:trials`が必須であり、status・観測・件数の整合性を検証する。
 詳細なbackend outcome protocolは§14を参照する。
@@ -1666,7 +1671,7 @@ D1（対応範囲）の決定：
 | `(:returns nil)` | 拒否する。型指定子`nil`は要素を持たない型なので、この契約は`nil`を含むあらゆる戻り値を違反として報告する。意図した型は`null`である |
 | pre/postの評価順 | `:pre`は呼び出し前、引数のみを見る。`:post`は`:returns`の検査を通過したあと、引数と`result`を見る |
 | 全引数generator | `(:args-generator NAME)`で登録済み`defgenerator`を指定可能。引数順のproper listを一回で生成し、個数と各specを検証した後に`:pre`を適用する |
-| `result`の束縛 | 契約自身のpackageで`RESULT`が指すsymbolを、`:post`に現れかつ引数名でない場合に束縛する。`:post`に現れる`RESULT`という名前のsymbolがそれと一致しない場合は拒否する。マクロは`:post`の文面が読まれたpackageを見られないので、この解決は代理であり、外した場合に黙って別の契約をコンパイルするより拒否する。`:pre`が戻り値の名前に触れる形式も拒否する（引数名である場合を除く） |
+| `result`の束縛 | 契約のpackageで`RESULT`が指すsymbolを主返り値に束縛する。`:post`と`:post-values`では、局所マクロやsymbol macroの展開で導入された変数参照も対象とする。別のpackageの同名変数を参照する場合や、引数名との衝突で区別できない場合は拒否する。`:pre`と`:capture`では、引数名を除き、記述した式に戻り値の名前が直接現れるかを検査する。マクロ展開で初めて現れる参照はこの検査の対象外である |
 | 実行前の可変値の参照 | pre-stateを参照するDSLは未提供。観測には実行前のcons・配列のコピーを保存するが、任意の状態の復元は行わない |
 | signals | `(:signals SPEC)`で、targetから外へ送出されるerrorがSPECを満たすことを要求する。正常復帰は失敗。`:returns`・`:post`とは併用不可 |
 | 節の重複 | 拒否する |
@@ -1741,7 +1746,12 @@ conditionのslot検査には名前付きの`satisfies`述語を用いる。
 - warning・非errorのsignalは通常のCLの動作を保ち、この契約を満たさない。
   target内部で処理されて外へ出ないerrorも対象外。
 - specの解決・検査はtarget捕捉境界の外で行う。述語のerrorは既存explainerの
-  `:predicate-errored`診断となり、不一致として扱う。未定義述語や引数個数の誤りは
+  `:predicate-errored`診断となり、不一致として扱う。通常のvalidationと同様に、
+  `not`は述語がNILを返した場合には成功する。述語のerrorだけが不一致の根拠なら、
+  否定を重ねても診断を保持する。コレクションの別の要素や必須キーの欠落などで
+  独立に不一致が確定すれば、否定は成功する。`or`の否定には、すべての枝で独立に
+  不一致が確定する必要がある。循環値の診断がある場合は従来どおり否定でも拒否する。
+  この規則は`:either`内の`:signals`にも適用する。未定義述語や引数個数の誤りは
   従来どおり伝播し、期待errorとして成功扱いしない。
 
 `:returns`と`:post`（空節も含む）との併用、重複、空の`:signals`、明示NILは

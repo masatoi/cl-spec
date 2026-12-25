@@ -153,11 +153,11 @@ This query does not execute specifications. Evidence for other targets is ignore
 (defun check-requirements (target &key (seeds '(:fresh)) profile trials options
                                       (registry *registry*))
   "Execute TARGET's bound obligations through CHECK-CONTRACTS and return a requirement report.
+REGISTRY selects declarations and their references. Callbacks see the caller's *REGISTRY*.
 SEEDS, PROFILE, TRIALS and OPTIONS are forwarded to the suite runner. Keep the Registry
 and executable code stable during a check. :SUITE holds its original report and :EVIDENCE
 holds saved records for ASSESS-REQUIREMENTS. Each distinct bound definition runs once per seed."
   (let* ((registry (check-registry registry 'check-requirements))
-         (*registry* registry)
          (revision (registry-revision registry))
          (plan (requirements-data target :registry registry))
          (bound (unless (eq :changed (getf plan :registry-observation))

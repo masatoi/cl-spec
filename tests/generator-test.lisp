@@ -16,9 +16,9 @@
                 #:generator-for
                 #:sample
                 #:backend-default-trials)
-  (:import-from #:cl-spec/src/backends/check-it
-                #:check-it-backend)
+  (:import-from #:cl-spec/src/backends/check-it)
   (:import-from #:cl-spec/src/registry
+                #:*registry*
                 #:make-hash-table-registry
                 #:registry-register-spec
                 #:registry-register-generator)
@@ -135,3 +135,53 @@
                                                    :generator 'not-registered))
       (ok (signals (sample 'orphan :count 1 :registry registry)
                    'generator-unavailable)))))
+
+(deftest generator-for-resolves-the-whole-spec-in-the-selected-registry
+  (let* ((caller (make-hash-table-registry))
+         (*registry* caller)
+         (owner (make-hash-table-registry))
+         (other (make-hash-table-registry))
+         (seen nil))
+    (flet ((install (registry value)
+             (registry-register-spec registry 'inner
+                                     (normalize-spec-form `(member ,value) :name 'inner))
+             (registry-register-generator
+              registry 'draw
+              (make-instance 'custom-generator :name 'draw
+                             :function (lambda () (push *registry* seen) value)))))
+      (install caller :caller)
+      (install owner :owner)
+      (install other :other))
+    (registry-register-spec owner 'row (normalize-spec-form '(tuple inner) :name 'row))
+    (registry-register-spec owner 'alias (normalize-spec-form 'inner :name 'alias))
+    (registry-register-spec owner 'custom
+                            (normalize-spec-form '(member :owner) :name 'custom :generator 'draw))
+    (dolist (context (list nil '(:size 10) '(:registry nil) (list :registry owner)
+                           (list :size 10 :registry other)))
+      (let ((original (copy-list context)))
+        (dolist (name '(row alias custom))
+          (let* ((generator (generator-for name :registry owner :context context))
+                 (value (generate-value (current-generator-backend) generator :seed 1)))
+            (ok (validp name value :registry owner))))
+        (ok (equal (list caller) seen))
+        (setf seen nil)
+        (ok (equal original context))))))
+
+(defmethod compile-generator ((backend (eql :inspect-context)) spec &key context options)
+  (declare (ignore spec))
+  (list context options))
+
+(deftest generator-for-forwards-a-private-context-and-the-original-options
+  (let* ((*generator-backend* :inspect-context)
+         (*registry* (make-hash-table-registry))
+         (spec (normalize-spec-form 'integer))
+         (context (list :extra 7 :registry (make-hash-table-registry)))
+         (options '(:size 10))
+         (compiled (generator-for spec :context context :options options)))
+    (ok (not (eq context (first compiled))))
+    (ok (eq *registry* (getf (first compiled) :registry)))
+    (ok (eql 7 (getf (first compiled) :extra)))
+    (ok (eq options (second compiled)))
+    (ok (signals (generator-for spec :context '(:extra)) 'cl-spec:invalid-argument))
+    (let ((cycle (list :extra 7)))
+      (ok (signals (generator-for spec :context (nconc cycle cycle)) 'cl-spec:invalid-argument)))))
