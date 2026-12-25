@@ -6,7 +6,7 @@
 An executable semantic IR and property framework for Common Lisp programs,
 designed for both humans and LLM coding agents.
 
-**cl-spec 1.2.0.** The [1.x compatibility policy](docs/compatibility.md)
+**cl-spec 1.3.0.** The [1.x compatibility policy](docs/compatibility.md)
 defines the supported API, data formats, and replay guarantees.
 
 Normalization, validation, structured explain,
@@ -80,10 +80,10 @@ backend into `cl-spec:*generator-backend*`.
 ## Installation
 
 Clone the release tag and start a fresh Lisp session in the checkout.
-See the [1.2.0 changes](CHANGELOG.md#v120) for migration details.
+See the [1.3.0 changes](CHANGELOG.md#v130) for migration details.
 
 ```sh
-git clone --branch v1.2.0 https://github.com/masatoi/cl-spec.git
+git clone --branch v1.3.0 https://github.com/masatoi/cl-spec.git
 cd cl-spec
 ```
 

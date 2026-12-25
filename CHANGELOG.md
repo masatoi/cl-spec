@@ -1,7 +1,17 @@
 # Changelog
 
-## Unreleased
+## v1.3.0
 
+- A named case of a function spec can accept either a return value or a
+  specified error when the documentation leaves the outcome open. Write
+  `(:either (:returns SPEC) (:signals SPEC))` inside the case. The checker
+  calls the target once and checks the outcome that occurred. A `:post` or
+  `:post-values` inside `:either` applies only to a return. The case report
+  adds `:returned` and `:signaled` counts for that case, and
+  `function-spec-data` reports `:outcome :either`. Existing cases keep their
+  digests, report fields and failure identities.
+  [Example](docs/guides/function-spec-cases-walkthrough.md#when-the-document-leaves-the-outcome-open)
+  [Issue #244](https://github.com/masatoi/cl-spec/issues/244)
 - Draw numeric ranges with one open end from a wider span. Such a range drew
   only within `max(|bound|, size)` of its bound: `(range real 100 *)` stayed
   between 100 and 200, and `(range integer -100 *)` never produced a positive
@@ -29,14 +39,6 @@
   its operator, argument, datum and expected type are unchanged, so a recorded
   failure identity stays the same. Its `invalid-argument-reason` is now NIL
   unless the entry point has advice for that keyword.
-- Let one case of a function spec admit a returned value or a signalled error:
-  `(:either (:returns SPEC) [(:post ...)] (:signals SPEC))`. It is for an input
-  whose outcome the documentation leaves open. The target is called once and the
-  outcome that occurred is judged by its own half. The case report entry of such
-  a case adds `:returned` and `:signaled` counts, and `function-spec-data`
-  answers `:outcome :either`. Other contracts keep their digests, reports and
-  failure identities.
-  [Issue #244](https://github.com/masatoi/cl-spec/issues/244)
 - Bind the primary return value when a local macro or symbol macro introduces
   `result` in `:post` or `:post-values`, including inside a case. An enclosing
   variable could reverse the verdict. Recompile affected `defspec-function`
@@ -52,6 +54,7 @@
 - Use the registry selected by `generator-for` for nested references and custom
   generators even when a compilation context is supplied. Pass the registry
   with `:registry` on `generator-for` if it differs from `*registry*`.
+- The ASDF system versions and generated-run provenance report `1.3.0`.
 
 ## v1.2.0
 

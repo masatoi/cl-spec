@@ -35,6 +35,11 @@ meaning. Naming a form adds `:condition-names` to `function-spec-data` and
 changes the declaration digest. It leaves the evaluated forms and the failure
 identity unchanged.
 
+Since 1.3.0, a named case can use `(:either (:returns SPEC) (:signals SPEC))`
+when both outcomes are allowed. Only these cases add `:returned` and `:signaled`
+counts to the case report. A standalone `:signals` still requires an error.
+See the [case example](guides/function-spec-cases-walkthrough.md#when-the-document-leaves-the-outcome-open).
+
 Local macros and symbol macros in `:post` and `:post-values` can refer to the
 primary return value as `result`. Recompile affected declarations after
 upgrading. Their stored source forms and declaration digests stay the same.
