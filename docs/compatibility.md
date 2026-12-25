@@ -40,9 +40,13 @@ primary return value as `result`. Recompile affected declarations after
 upgrading. Their stored source forms and declaration digests stay the same.
 
 In `(not (satisfies predicate))`, a NIL return from the predicate establishes
-a match. A predicate error leaves a `:predicate-errored` diagnostic through
-any enclosing negations. This applies to validation and to condition specs
-in `:signals` and `:either`. An independent branch of `or` can still match.
+a match. A predicate error alone cannot establish a mismatch, so negation
+preserves its `:predicate-errored` diagnostic. An independent mismatch still
+counts. For example, `(not (list-of (satisfies plusp)))` accepts `(-1 "x")`
+because of -1 and refuses `(1 "x")`. Negating an `or` requires an independent
+mismatch in every branch. A matching branch still suffices for `or`. Cycles
+still block negation. The same rules apply to condition specs in `:signals`
+and `:either`.
 
 Earlier versions accepted `(range nil 0 1)` as a real interval. This form now
 signals `invalid-spec-form` during normalization. Use `(range 0 1)` to keep

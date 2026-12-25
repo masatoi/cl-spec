@@ -6,6 +6,8 @@
                 #:deftest #:testing #:ok #:signals)
   (:import-from #:cl-spec/src/normalize
                 #:normalize-spec-form)
+  (:import-from #:cl-spec/src/validator
+                #:validp)
   (:import-from #:cl-spec/src/explain
                 #:compile-explainer
                 #:explain-data
@@ -179,9 +181,9 @@
 (deftest negation-requires-an-ordinary-mismatch
   (let* ((form '(not (satisfies plusp)))
          (spec (normalize-spec-form form)))
-    (ok (cl-spec:validp spec -1))
-    (ok (not (cl-spec:validp spec 1)))
-    (ok (not (cl-spec:validp spec "no number")))
+    (ok (validp spec -1))
+    (ok (not (validp spec 1)))
+    (ok (not (validp spec "no number")))
     (dolist (nested (list form `(not ,form) `(not (not ,form))))
       (let ((datum (first (errors-for nested "no number"))))
         (ok (eq :predicate-errored (getf datum :kind)))
@@ -196,6 +198,28 @@
   (testing "an independently matching alternative still suffices"
     (ok (null (errors-for '(or (not (satisfies plusp)) string) "ok")))
     (ok (null (errors-for '(not (and integer (satisfies plusp))) "skipped")))))
+
+(deftest negation-distinguishes-independent-mismatches-from-predicate-errors
+  (flet ((check (form value expected)
+           (let ((spec (normalize-spec-form `(not ,form))))
+             (ok (eq expected (validp spec value)))
+             (ok (eq expected (getf (explain-data spec value) :valid))))))
+    (testing "one ordinary mismatch suffices for a collection or record"
+      (check '(list-of (satisfies plusp)) '(-1 "x") t)
+      (check '(list-of (satisfies plusp)) '("x" -1) t)
+      (check '(list-of (satisfies plusp)) '(1 "x") nil)
+      (check '(list-of (satisfies plusp) :min-length 2) '("x") t)
+      (check '(vector-of (satisfies plusp)) #("x" -1) t)
+      (check '(tuple (satisfies plusp) integer) '("x" nil) t)
+      (check '(plist (:required (:id integer) (:amount (satisfies plusp)))) '(:amount "x") t)
+      (check '(alist-of keyword (satisfies plusp)) '((:a . -1) (:b . "x")) t)
+      (let ((table (make-hash-table)))
+        (setf (gethash :a table) -1 (gethash :b table) "x")
+        (check '(hash-table-of keyword (satisfies plusp)) table t)))
+    (testing "negating a disjunction requires an independent mismatch in every branch"
+      (check '(or integer (and list (list-of (satisfies plusp)))) '("x" -1) t)
+      (check '(or integer (and list (list-of (satisfies plusp)))) '("x" 1) nil)
+      (check '(or) '() t))))
 
 (deftest collections-report-the-failing-position
   (testing "LIST-OF rejects a non list"

@@ -368,14 +368,32 @@ one, ERRORS are returned as they are."
                                                        :errors (render-unread-paths errors)))
                                                descriptors (nreverse branch-errors)))))))))
 
-(defun errors-block-negation-p (errors)
-  "A cycle or a predicate that errored cannot establish a match through NOT.
-Inspect only diagnostic children, including the branches of a failed disjunction."
+(defun errors-mention-cycle-p (errors)
+  "Return true when a :CYCLIC-VALUE datum occurs anywhere in ERRORS.
+
+Nested datums sit under :ERRORS (a conjunction, a reference, a field) or under the
+:ERRORS of each of a disjunction's :BRANCHES."
   (some (lambda (datum)
-          (or (member (getf datum :kind) '(:cyclic-value :predicate-errored))
-              (errors-block-negation-p (getf datum :errors))
-              (some (lambda (branch) (errors-block-negation-p (getf branch :errors)))
+          (or (eq :cyclic-value (getf datum :kind))
+              (errors-mention-cycle-p (getf datum :errors))
+              (some (lambda (branch) (errors-mention-cycle-p (getf branch :errors)))
                     (getf datum :branches))))
+        errors))
+
+(defun errors-establish-mismatch-p (errors)
+  "Does the refusal have a reason independent of a predicate signalling an error?
+One failed requirement suffices for a conjunction, collection or record. Refusing
+a disjunction requires such a reason in every branch. Only inspect diagnostics
+already produced by the check, preserving short-circuiting and predicate counts."
+  (some (lambda (datum)
+          (case (getf datum :kind)
+            (:predicate-errored nil)
+            (:no-branch-matched
+             (every (lambda (branch) (errors-establish-mismatch-p (getf branch :errors)))
+                    (getf datum :branches)))
+            (otherwise
+             (let ((nested (getf datum :errors)))
+               (or (null nested) (errors-establish-mismatch-p nested))))))
         errors))
 
 (defmethod compile-node ((spec not-spec) context)
@@ -386,8 +404,10 @@ Inspect only diagnostic children, including the branches of a failed disjunction
         (cond
           ((null errors)
            (list (error-datum :negation-failed path value :expected expected)))
-          ((errors-block-negation-p errors) errors)
-          (t nil))))))
+          ;; A cycle remains a refusal even alongside a decisive mismatch.
+          ((errors-mention-cycle-p errors) errors)
+          ((errors-establish-mismatch-p errors) nil)
+          (t errors))))))
 
 (defmethod compile-node ((spec nullable-spec) context)
   (let ((inner (compile-node (nullable-spec-inner-spec spec) context)))

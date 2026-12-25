@@ -41,9 +41,10 @@
   `result` in `:post` or `:post-values`, including inside a case. An enclosing
   variable could reverse the verdict. Recompile affected `defspec-function`
   declarations to pick up the fix.
-- Preserve a `:predicate-errored` diagnostic through `not`. A predicate that
-  returns NIL can satisfy a negation. A predicate that signals an error cannot
-  make an unexpected target error pass a `:signals` or `:either` check.
+- Preserve a `:predicate-errored` diagnostic through `not` when the mismatch
+  depends on that error. This keeps a broken predicate from making a `:signals`
+  or `:either` check pass. An independent mismatch, such as a required key
+  missing from a record, can still establish the negation.
 - Keep the caller's `*registry*` visible to callbacks in `check-requirements`,
   as in `check-contracts`. The selected registry still supplies the declarations.
 - Use the registry selected by `generator-for` for nested references and custom
