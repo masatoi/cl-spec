@@ -111,40 +111,63 @@
       (ok (eq :predicate-errored
               (getf (first (getf (function-check-result-explanation result) :errors)) :kind))))))
 
-(defvar *predicate-calls* 0)
+(defvar *classifier-calls* 0)
 
 (defun broken-condition-predicate (condition)
   "Fail while checking a condition, without satisfying the contract."
   (declare (ignore condition))
-  (incf *predicate-calls*)
+  (incf *classifier-calls*)
   (error "predicate failed"))
 
-(deftest a-negated-broken-predicate-cannot-satisfy-an-error-contract
-  (let ((*registry* (make-hash-table-registry)))
-    (defspec classifier (satisfies broken-condition-predicate))
-    (dolist (either-p '(nil t))
-      (if either-p
-          (defspec-function raise-type-error
-            (:cases (:any (:when t)
-                          (:either (:returns integer)
-                                   (:signals (and (type type-error) (not classifier)))))))
-          (defspec-function raise-type-error (:signals (not classifier))))
-      (let* ((*predicate-calls* 0)
+(defun broken-condition-reader (condition)
+  "Fail while reading a condition field or its tag."
+  (declare (ignore condition))
+  (incf *classifier-calls*)
+  (error "reader failed"))
+
+(defun check-negated-condition-classifier (expected-kind)
+  "Exercise the registered CLASSIFIER through both outcome forms and both runners."
+  (dolist (either-p '(nil t))
+    (if either-p
+        (defspec-function raise-type-error
+          (:cases (:any (:when t)
+                        (:either (:returns integer)
+                                 (:signals (and (type type-error) (not classifier)))))))
+        (defspec-function raise-type-error (:signals (not classifier))))
+    (flet ((check-diagnostic (explanation)
+             (let* ((outer (first (getf explanation :errors)))
+                    (datum (if either-p (first (getf outer :errors)) outer)))
+               (ok (eq *last-condition* (getf explanation :value)))
+               (ok (eq expected-kind (getf datum :kind)))
+               (ok (eq 'simple-error (getf datum :condition-type))))))
+      (let* ((*classifier-calls* 0)
              (direct (cl-spec:check-call 'raise-type-error nil))
              (observation (cl-spec:call-check-result-observation direct)))
         (ok (eq :error (cl-spec:call-check-result-status direct)))
         (ok (eq :condition-spec (cl-spec:trial-observation-reason observation)))
         (ok (eq *last-condition* (cl-spec:trial-observation-condition observation)))
-        (ok (= 1 *predicate-calls*)))
-      (let* ((*predicate-calls* 0)
+        (check-diagnostic (cl-spec:trial-observation-explanation observation))
+        (ok (= 1 *classifier-calls*)))
+      (let* ((*classifier-calls* 0)
              (result (check-function 'raise-type-error :seed 127 :trials 1))
-             (errors (getf (function-check-result-explanation result) :errors)))
+             (explanation (function-check-result-explanation result)))
         (ok (eq :error (property-result-status result)))
         (ok (eq :condition-spec (function-check-result-failure-reason result)))
         (ok (eq *last-condition* (property-result-condition result)))
-        (ok (eq :predicate-errored
-                (getf (first (if either-p (getf (first errors) :errors) errors)) :kind)))
-        (ok (= 1 *predicate-calls*))))))
+        (check-diagnostic explanation)
+        (ok (= 1 *classifier-calls*))))))
+
+(deftest a-negated-broken-predicate-cannot-satisfy-an-error-contract
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec classifier (satisfies broken-condition-predicate))
+    (check-negated-condition-classifier :predicate-errored)))
+
+(deftest a-negated-broken-reader-cannot-satisfy-an-error-contract
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec classifier (object-of type-error (:required (broken-condition-reader integer))))
+    (check-negated-condition-classifier :reader-errored)
+    (defspec classifier (tagged-by broken-condition-reader (:example integer)))
+    (check-negated-condition-classifier :reader-errored)))
 
 (deftest signals-preconditions-still-gate-the-target
   (let ((*registry* (make-hash-table-registry)))

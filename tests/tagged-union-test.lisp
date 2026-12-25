@@ -112,6 +112,21 @@
       (ok (handler-case (progn (validp spec '(:kind :returned :values ())) nil)
             (undefined-function () t))))))
 
+(deftest negated-tagged-by-distinguishes-an-unreadable-tag-from-an-unknown-tag
+  (let* ((form (outcome-union-form))
+         (spec (normalize-spec-form `(not ,form)))
+         (data (explain-data spec 42)))
+    (ok (not (validp spec 42)))
+    (ok (not (getf data :valid)))
+    (ok (eq :reader-errored (getf (first (getf data :errors)) :kind)))
+    (ok (validp spec '(:kind :other)))
+    (ok (validp spec '(:kind :returned :values 1)))
+    (ok (not (validp spec '(:kind :returned :values (1 2)))))
+    (testing "a failed alternative cannot decide the unreadable branch"
+      (ok (not (validp (normalize-spec-form `(not (or string ,form))) 42))))
+    (testing "a matching alternative still suffices"
+      (ok (validp (normalize-spec-form `(or ,form integer)) 42)))))
+
 (deftest tagged-by-keyword-reader-terminates-on-a-circular-plist
   (let ((spec (normalize-spec-form (outcome-union-form)))
         (circular (list :other :value)))

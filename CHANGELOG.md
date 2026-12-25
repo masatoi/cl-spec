@@ -41,10 +41,11 @@
   `result` in `:post` or `:post-values`, including inside a case. An enclosing
   variable could reverse the verdict. Recompile affected `defspec-function`
   declarations to pick up the fix.
-- Preserve a `:predicate-errored` diagnostic through `not` when the mismatch
-  depends on that error. This keeps a broken predicate from making a `:signals`
-  or `:either` check pass. An independent mismatch, such as a required key
-  missing from a record, can still establish the negation.
+- Preserve `:predicate-errored` and `:reader-errored` diagnostics through `not`
+  when the mismatch depends on those errors. A failing predicate, `object-of`
+  field reader or `tagged-by` tag reader could otherwise make a `:signals` or
+  `:either` check pass. An independent mismatch, such as a required key missing
+  from a record, can still establish the negation.
 - Keep the caller's `*registry*` visible to callbacks in `check-requirements`,
   as in `check-contracts`. The selected registry still supplies the declarations.
 - Use the registry selected by `generator-for` for nested references and custom

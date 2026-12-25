@@ -997,6 +997,10 @@ conditionの表示は検査した値を含むことが多く、その値が循�
 `undefined-function`（reader名の誤り）と`program-error`（引数個数の誤り）は
 著者の誤りなので伝播させる。これは`predicate-spec`の扱いと同じ規則である。
 
+`not`で否定した場合、`:reader-errored`だけでは不一致を確定できない。
+必須フィールドの`:unbound-slot`や、別のフィールドで観測した値の型違反は、
+読み取りエラーとは独立した不一致として扱う。任意フィールドの欠落は違反にならない。
+
 `closed`は受理しない。readerで観測する限りクラスの未宣言slotは列挙できないため、
 closednessは意味を持たない。宣言で`:closed`を書いた場合も、programmaticに
 `:closed-p t`を渡した場合も`invalid-spec-form`とする。`:test`も受理しない（キー比較は
@@ -1049,9 +1053,10 @@ EQLで照合する値でもある。branch名とtag値がずれない。branch�
 branchは1つ以上必要である。SPECは通常のspec formで、子IRとして宣言順に並ぶ。
 
 tag readerは、keywordなら値のplist entryを`getf`で読む。それ以外のsymbol/関数は
-object readerと同じく一引数readerとして値に適用する。tag readerが
-`unbound-slot`以外のconditionを通知した場合は`:reader-errored`とし、
-`undefined-function`・`program-error`は著者の誤りとして伝播させる（§9.4と同じ規則）。
+object readerと同じく一引数readerとして値に適用する。tagの読み取りに失敗した場合は
+`:reader-errored`とし、この診断だけでは`not`は成功しない。tag readerの
+`unbound-slot`も読み取り失敗になる。`undefined-function`・`program-error`と
+`validation-depth-exceeded`は伝播させる。
 
 意味論は「tagで分岐を選び、その分岐だけを検証する」である。tagがbranch名と一致すれば
 そのbranchのSPECだけを検証し、返るエラーには`:branch NAME`を付ける。どのbranchにも
@@ -1745,13 +1750,14 @@ conditionのslot検査には名前付きの`satisfies`述語を用いる。
 - `:signals`が無い契約でのその他のtarget errorも従来どおり`:error / :condition`。
 - warning・非errorのsignalは通常のCLの動作を保ち、この契約を満たさない。
   target内部で処理されて外へ出ないerrorも対象外。
-- specの解決・検査はtarget捕捉境界の外で行う。述語のerrorは既存explainerの
-  `:predicate-errored`診断となり、不一致として扱う。通常のvalidationと同様に、
-  `not`は述語がNILを返した場合には成功する。述語のerrorだけが不一致の根拠なら、
-  否定を重ねても診断を保持する。コレクションの別の要素や必須キーの欠落などで
+- specの解決・検査はtarget捕捉境界の外で行う。通常のvalidationと同様に、
+  `not`は述語がNILを返した場合には成功する。述語やreaderのエラー
+  （`:predicate-errored`・`:reader-errored`）だけが不一致の根拠なら、否定を重ねても
+  診断を保持し、元のtargetのconditionとともに`:error / :condition-spec`として報告する。
+  コレクションの別の要素や必須キーの欠落などで
   独立に不一致が確定すれば、否定は成功する。`or`の否定には、すべての枝で独立に
   不一致が確定する必要がある。循環値の診断がある場合は従来どおり否定でも拒否する。
-  この規則は`:either`内の`:signals`にも適用する。未定義述語や引数個数の誤りは
+  この規則は`:either`内の`:signals`にも適用する。未定義の述語・readerや引数個数の誤りは
   従来どおり伝播し、期待errorとして成功扱いしない。
 
 `:returns`と`:post`（空節も含む）との併用、重複、空の`:signals`、明示NILは
