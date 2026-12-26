@@ -1643,6 +1643,8 @@ explain:
   generated from their docstrings
 - [Law requirements](docs/guides/law-requirements.md) for the public API,
   saved evidence and the payment examples
+- [Evaluating a function contract](eval/README.md#function-contract-mutants)
+  with hand-written mistakes, valid alternatives and common inputs
 - [`docs/guides/structured-data-walkthrough.md`](docs/guides/structured-data-walkthrough.md)
   — runnable structured-data integration walkthrough
 - [`docs/guides/function-spec-cases-walkthrough.md`](docs/guides/function-spec-cases-walkthrough.md)
