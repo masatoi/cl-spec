@@ -78,6 +78,17 @@ jobs:
           CL_SOURCE_REGISTRY: "${{ github.workspace }}//:"
         run: ros -L "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION" "$HOME/.roswell/bin/rove" cl-spec.asd
 
+      - name: Check the opt-in function mutation examples separately
+        if: matrix.sbcl == '2.5.0'
+        env:
+          CL_SOURCE_REGISTRY: "${{ github.workspace }}//:"
+        run: |
+          ros -L "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION" run --eval '(sb-ext:disable-debugger)' \
+              --eval '(asdf:load-system "cl-spec/eval/function-mutations-test")' \
+              --eval '(uiop:quit
+                       (if (rove:run (list "cl-spec/eval/function-mutations-test") :style :dot)
+                           0 1))'
+
       - name: Check ASDF propagates a failed test
         env:
           CL_SOURCE_REGISTRY: "${{ github.workspace }}//:"
