@@ -68,8 +68,10 @@ Use function objects for `:function`.
 | `:equivalent` | `:reason` | An excluded entry with a written justification. No function runs for this entry. |
 
 Supply a nonempty list of raw argument lists as `:examples`. Each witness
-must be one of them. The report compares returned scalar values, or the
-condition types of signals, at that witness. The caller supplies the semantic
+must be one of them. If an earlier example stops the fixed checks, the
+evaluator checks the witness separately so the other columns can still use it.
+The report compares returned scalar values, or the condition types of signals,
+at that witness. The caller supplies the semantic
 judgment that a difference is a mistake. Without a confirmed difference,
 passing checks cannot establish a missed mutant. Agreement on a finite sample
 does not justify labeling two implementations equivalent.
@@ -124,7 +126,9 @@ generator, as the scripted example does.
 For a detection, read `:recheck` and `:first` for a direct column, or
 `:recheck`, `:original` and `:shrunk` for a generated run. The original
 arguments determine credit. A smaller example can violate a different
-clause. To repeat a direct comparison, register the same contract and
+clause or produce an unsupported value without changing that verdict.
+A non-scalar argument or result in an ordinary trial makes the comparison
+inconclusive. To repeat a direct comparison, register the same contract and
 supply its candidate functions again with the recorded examples. For a
 generated run also restore the revision, environment, generator, seed and
 trial settings. Use the recorded `:inputs` as `:expected-inputs` when comparing

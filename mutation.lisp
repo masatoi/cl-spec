@@ -142,23 +142,32 @@ binds the implementation for each check without changing a global definition."
 
 (defun run-once (implementation seed trials)
   "Run the ordinary checker, keeping all calls separate from its measured trial counts."
-  (let* ((calls nil) (problem nil)
+  (let* ((calls nil) (problem nil) (problem-call nil)
          (*implementation* implementation)
          (*record-call*
            (lambda (kind items)
              (when (eq kind :arguments) (push items calls))
-             (unless (every #'scalar-p items)
-               (setf problem (if (eq kind :arguments) :unsupported-input :unsupported-value))))))
+             (unless (or problem (every #'scalar-p items))
+               (setf problem (if (eq kind :arguments) :unsupported-input :unsupported-value)
+                     problem-call (length calls))))))
     (handler-case
         (let* ((result (check-function 'target :seed seed :trials trials))
                (dim (find :checked-trials (getf (evidence-summary result) :dimensions)
                           :key (lambda (item) (getf item :kind))))
                (counts (getf dim :counts))
+               (status (property-result-status result))
+               (checked (when (eq :collected (getf dim :availability)) (getf dim :value)))
                (failure (property-result-failure-evidence result))
                (shrunk (property-result-shrunk-evidence result)))
+          ;; Shrink calls follow the original failure. A signalling call can
+          ;; reach the target without increasing the checked count.
+          (when (and problem-call checked
+                     (case status
+                       (:failed (> problem-call checked))
+                       (:error (> problem-call (1+ checked)))))
+            (setf problem nil))
           (values
-           (list :status (property-result-status result)
-                 :checked (when (eq :collected (getf dim :availability)) (getf dim :value))
+           (list :status status :checked checked
                  :rejected (getf counts :rejected) :calls (length calls)
                  :original (evidence failure) :shrunk (evidence shrunk)
                  :options (property-result-options result)
@@ -195,6 +204,14 @@ binds the implementation for each check without changing a global definition."
         (cond (excluded excluded)
               (references (direct-row examples entry nil recheck references))
               (t '(:verdict :inconclusive :problem :reference)))
+      ;; An unrelated fixed call may have stopped either implementation
+      ;; before the witness. Its evidence belongs to all three columns.
+      (when (and (eq role :mutant) (not witness))
+        (let* ((args (getf entry :witness))
+               (ref (observe reference args))
+               (other (when (and (eq :passed (getf ref :status)) (not (getf ref :problem)))
+                        (observe (getf entry :function) args))))
+          (setf witness (witness-data args ref other))))
       (append
        (list :id id :role role)
        (when excluded (list :reason (getf entry :reason)))
