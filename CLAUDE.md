@@ -98,6 +98,8 @@ This project is developed with cl-mcp's tools:
 | `cl-spec` | Semantic IR, registry, validation, explain, introspection, DSL | none |
 | `cl-spec/check-it` | generator compilation, property execution, shrinking | `check-it` |
 | `cl-spec/instrument` | runtime function instrumentation | none |
+| `cl-spec/mutation` | compare pure implementations under one function spec | none for fixed inputs |
+| `cl-spec/specs/mutation` | optional mutation contracts and properties | none |
 | `cl-spec/rove` | assertions using the shared contract verdict | `rove` |
 | `cl-spec/specs` | optional executable API contracts and semantic laws | none |
 | `cl-spec/tests` | test suite | `rove` |
@@ -211,7 +213,7 @@ tests.lisp          Aggregate test system and rove runner
 src/                Implementation, one responsibility per file
 tests/              Rove suites, mirrored naming (*-test.lisp)
 docs/               Specification and design documents
-eval/               Fault-injection and repair-comparison tasks (not loaded by the library)
+eval/               Opt-in fault injection, repair comparisons and function mutation examples
 prompts/            System prompts for AI agents
 ```
 

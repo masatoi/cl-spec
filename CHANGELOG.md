@@ -1,5 +1,39 @@
 # Changelog
 
+## v1.4.0
+
+- Compare pure functions against one contract with the optional
+  `cl-spec/mutation` system. Declare the contract on `cl-spec/mutation:target`
+  and pass a reference, valid alternatives and hand-written mutants to
+  `cl-spec/mutation:check-mutations`. A detection requires a passing reference
+  and a repeatable failure at the expected clause on the original input.
+  Use scalar arguments and results. Fixed examples work without `check-it`.
+  [Mutation guide](docs/guides/mutation.md)
+  [PR #253](https://github.com/masatoi/cl-spec/pull/253)
+- Inspect signs and boundaries separately for required positional arguments
+  declared inline as `(range integer ...)`. Pass
+  `:options '(:coverage (:mode :observe))` to `check-function` or
+  `:coverage '(:mode :observe)` to `check-call`. Compare counts across stages
+  to see which inputs reached the target. `format-check-summary` shows the
+  saved counts for completed checks.
+  [Integer coverage](docs/guides/coverage.md#required-integer-arguments)
+  [PR #252](https://github.com/masatoi/cl-spec/pull/252)
+- Run the [worked comparisons](eval/README.md#function-contract-mutants) to
+  distinguish a weak postcondition from a generator that rarely reaches a
+  useful input. The examples compare fixed inputs, shared generated inputs
+  and ordinary runs that stop at the first failure.
+  [PR #251](https://github.com/masatoi/cl-spec/pull/251)
+
+### Upgrading from 1.3.0
+
+- Coverage schema version 1 now supports both `:plist-v1` and `:arguments-v2`.
+  Read `:provider-version` and `:dimensions` from the saved schema. A missing
+  dimension means the report has no measurement for it. The `:exercise` plan
+  still uses `:plist-v1`. Evidence policy v1 and both saved counterexample
+  formats are unchanged.
+- The ASDF versions of `cl-spec`, `cl-spec/check-it` and `cl-spec/instrument`,
+  generated-run provenance and mutation reports now identify cl-spec 1.4.0.
+
 ## v1.3.0
 
 - A named case of a function spec can accept either a return value or a
