@@ -161,20 +161,19 @@
                (:present (:when (plusp x)) (:returns integer)))))))
 
 (defun outcome-matrix ()
-  "Compare two legitimate missing-key outcomes and two erroneous ones at input 0."
-  (let ((candidates (list (list :reference :reference (constantly nil))
-                          (list :absent :alternative (lambda (x) (declare (ignore x))
-                                                      (error 'absent)))
+  "Check an existing key, then compare two valid and two invalid results for a missing key."
+  (let ((candidates (list (list :reference :reference (lambda (x) (and (plusp x) x)))
+                          (list :absent :alternative (lambda (x) (if (zerop x) (error 'absent) x)))
                           (list :one :mutant (constantly 1))
                           (list :unrelated-error :mutant
-                                (lambda (x) (declare (ignore x)) (error "Unexpected error")))))
+                                (lambda (x) (if (zerop x) (error "Unexpected error") x)))))
         (signature '(:case :missing :return-value :return-spec
                      ((:kind :not-member :expected (:member nil))))))
     (loop for name in '(:returns-only :either :broad)
           for *registry* = (make-hash-table-registry)
           do (register-lookup name)
           collect (append (contract-header name)
-                          (list :rows (direct-rows '((0)) candidates signature))))))
+                          (list :rows (direct-rows '((1) (0)) candidates signature))))))
 
 ;;; The common inputs are the complete, admitted, integer-only arguments of
 ;;; a passing reference run. A failing call can be followed by shrink calls.
@@ -282,10 +281,15 @@
 (defun generated-comparisons (&key (seeds (loop for seed below 20 collect seed))
                                    (trials 200) (minimum-checked 1))
   "Compare fixed examples, complete common inputs and first-failure runs separately.
+SEEDS is a finite list of nonnegative integers. TRIALS is a nonnegative integer.
 Each seed produces two withdrawal contracts and the positive-input example.
 Replay and biased runs are marked NOT-RUN without usable native inputs. See raw
 counts before aggregating. A supplied minimum applies to the reference only."
+  (check-type trials (integer 0 *))
   (check-type minimum-checked (integer 1 *))
+  (unless (list-length seeds)
+    (error "SEEDS must be a finite list."))
+  (dolist (seed seeds) (check-type seed (integer 0 *)))
   (loop for seed in seeds
         append
         (append

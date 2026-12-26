@@ -38,6 +38,9 @@
                (mapcar (lambda (r) (getf r :contract)) reports)))
     (ok (eq :false-rejection (getf (row narrow :absent) :verdict)))
     (ok (eq :accepted (getf (row specific :absent) :verdict)))
+    (ok (= 2 (getf (row specific :reference) :checked)))
+    (ok (= 2 (getf (row specific :absent) :checked)))
+    (ok (= 2 (getf (row specific :one) :checked)))
     (ok (eq :detected (getf (row specific :one) :verdict)))
     (ok (eq :missing (getf (getf (row specific :one) :first) :case)))
     (ok (eq :investigate (getf (row specific :unrelated-error) :verdict)))
@@ -161,3 +164,12 @@
     (ok (equal '(7) (getf summary :inconclusive-seeds)))
     (ok (eq :not-run (getf (getf (fifth empty) :baseline) :status)))
     (ok (eq :detected (getf (getf (row (fifth empty) :positive) :fixed) :verdict)))))
+
+(deftest generated-comparisons-require-explicit-numeric-settings
+  (dolist (options '((:seeds (nil) :trials 10)
+                     (:seeds (0 nil) :trials 10)
+                     (:seeds () :trials nil)
+                     (:seeds () :trials -1)
+                     (:seeds (-1))))
+    (ok (handler-case (progn (apply #'generated-comparisons options) nil)
+          (type-error () t)))))

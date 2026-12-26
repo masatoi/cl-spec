@@ -189,12 +189,15 @@ full withdrawal as a fixed example even when generating many ordinary inputs.
 For a lookup, the specification allows either NIL or a dedicated missing-key
 error. In `outcome-matrix`, a returns-only case rejects a valid implementation.
 An `:either` case admits both, but widening its error type to `error` also
-admits an unrelated exception. The table exercises the missing-key case only.
+admits an unrelated exception. All four implementations first look up an
+existing key and agree on its value.
 
 ### Inspect a miss
 
 `generated-comparisons` defaults to `:seeds` 0 through 19, `:trials 200`
-and `:minimum-checked 1` per reference run. Each report includes the seed,
+and `:minimum-checked 1` per reference run. Supply a finite list of nonnegative
+integer seeds and a nonnegative integer trial count. A NIL seed would request
+fresh randomness on each invocation. Each report includes the seed,
 contract digest, reference counts and admitted integer argument lists.
 Record the source revision, Lisp and check-it versions alongside saved results.
 The digest identifies a declaration. The candidate ID identifies the code
