@@ -110,7 +110,7 @@
         (dolist (root roots) (walk (second root) (first root) nil nil 0 t))
         ;; Keep the existing plist order and limits. Only direct range
         ;; declarations qualify, so never resolve named references again.
-        (loop repeat required-count for (name node) in roots
+        (loop for (name node) in roots repeat required-count
               when (and (typep node 'range-spec) (eq 'integer (range-spec-base-type node)))
                 do (setf provider :arguments-v2)
                    (add-integer-argument name node #'add #'omit))))
