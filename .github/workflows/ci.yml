@@ -15,6 +15,9 @@ jobs:
         sbcl: ['2.1.10', '2.5.0']
     env:
       CL_SPEC_CI_SBCL_VERSION: ${{ matrix.sbcl }}
+      # Pin the test dependencies. Rove from 2026-12-26 does not compile on
+      # SBCL 2.1.10 and needs a system on ECL that this job does not install.
+      CL_SPEC_CI_QUICKLISP_DIST: '2026-11-29'
 
     steps:
       - name: Checkout
@@ -31,13 +34,28 @@ jobs:
       - name: Install dependencies
         run: |
           ros --version
+          # Roswell installs the latest dist before it reads its own dist setting.
+          ros run --eval '(sb-ext:disable-debugger)' \
+                  --eval '(ql-dist:install-dist
+                           (format nil "http://beta.quicklisp.org/dist/quicklisp/~A/distinfo.txt"
+                                   (uiop:getenv "CL_SPEC_CI_QUICKLISP_DIST"))
+                           :prompt nil :replace t)' \
+                  --eval '(uiop:quit 0)'
+          ros run --eval '(sb-ext:disable-debugger)' \
+                  --eval '(assert (string= (ql:dist-version "quicklisp")
+                                           (uiop:getenv "CL_SPEC_CI_QUICKLISP_DIST")))' \
+                  --eval '(uiop:quit 0)'
           ros install rove
           if [ "$CL_SPEC_CI_SBCL_VERSION" != 2.5.0 ]; then
             ros install "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION"
           fi
+          # Newer Roswell builds of SBCL append a suffix to the version.
           ros -L "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION" run \
-              --eval '(assert (string= (lisp-implementation-version)
-                                        (uiop:getenv "CL_SPEC_CI_SBCL_VERSION")))' \
+              --eval '(sb-ext:disable-debugger)' \
+              --eval '(let ((version (uiop:getenv "CL_SPEC_CI_SBCL_VERSION")))
+                        (assert (member (lisp-implementation-version)
+                                        (list version (format nil "~A.roswell" version))
+                                        :test (function string=))))' \
               --eval '(uiop:quit 0)'
 
       - name: Load contract definitions before the checker
