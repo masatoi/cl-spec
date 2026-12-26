@@ -146,6 +146,19 @@ violations. A predicate or reader error gives `:checker-error`. Nested or
 unfamiliar diagnostics that the evaluator cannot classify give
 `:unsupported-diagnostic`. Both leave the comparison inconclusive.
 Unexpected target signals do not earn detection credit.
+
+An implementation that exhausts the control stack, for example after losing the
+base case of a recursion, is reported as an unexpected signal: `:investigate`
+for a mutant and `:false-rejection` for an alternative. The other rows are
+unaffected. A generated run stopped this way has no `:checked` or `:rejected`
+count. If shrinking reaches such an input, the generated column reports
+`:investigate` even when the original failure matched `:expected`. The fixed and
+common columns do not shrink. Exhaustion inside the contract itself is a
+`:check-error`. An endless loop that uses no stack still blocks the comparison.
+
+`:registry` selects the contract and the specs it refers to. Predicates, guards
+and implementations see the caller's `*registry*`, as under `check-function`.
+
 The evaluator does not infer equivalence, generate mutants or change the
 ordinary result, [evidence policy](evidence-sufficiency.md) or saved
 counterexample protocol.

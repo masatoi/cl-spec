@@ -26,6 +26,24 @@
 
 (defvar *record-call* nil)
 
+(defvar *contract-registry* nil
+  "The registry supplying the contract. Callbacks keep the caller's *REGISTRY*.")
+
+(defun call-implementation (arguments)
+  "Apply the current implementation, leaving the check if it exhausts a resource.
+
+An exhausted stack signals a STORAGE-CONDITION outside ERROR, which the ordinary
+checker lets escape. Turning it into an ERROR could satisfy a :SIGNALS clause, so
+throw its type to the comparison instead."
+  (handler-case (apply *implementation* arguments)
+    ((and storage-condition (not error)) (condition)
+      (throw 'exhausted (type-of condition)))))
+
+(defun exhaustion-evidence (arguments condition-type)
+  "Describe a call that exhausted a resource as an unexpected signal of its implementation."
+  (list :arguments arguments :status :error :reason :condition :case nil :signature nil
+        :outcome (list :kind :signaled :condition-type condition-type) :problem nil))
+
 (defun target (&rest arguments)
   "Dispatch the evaluation contract to the current implementation.
 
@@ -34,10 +52,10 @@ binds the implementation for each check without changing a global definition."
   (unless *implementation* (error "TARGET requires an active mutation check."))
   (cond (*record-call*
          (funcall *record-call* :arguments arguments)
-         (let ((results (multiple-value-list (apply *implementation* arguments))))
+         (let ((results (multiple-value-list (call-implementation arguments))))
            (funcall *record-call* :values results)
            (values-list results)))
-        (t (apply *implementation* arguments))))
+        (t (call-implementation arguments))))
 
 (defun inputs-p (inputs)
   (and (finite-list-p inputs)
@@ -100,11 +118,18 @@ binds the implementation for each check without changing a global definition."
                      (refuse :implementations entry "check failure signature and witness"))))))))
 
 (defun observe (implementation arguments)
-  (let ((*implementation* implementation))
-    (handler-case (evidence (call-check-result-observation (check-call 'target arguments)))
-      (error (condition)
-        (list :arguments arguments :status :error :problem :check-error
-              :condition-type (type-of condition))))))
+  ;; mallet:suppress needless-let* -- the check below runs with *IMPLEMENTATION* bound first
+  (let* ((*implementation* implementation)
+         (exhausted-by
+           (catch 'exhausted
+             (return-from observe
+               (handler-case
+                   (evidence (call-check-result-observation
+                              (check-call 'target arguments :registry *contract-registry*)))
+                 ((or error storage-condition) (condition)
+                   (list :arguments arguments :status :error :problem :check-error
+                         :condition-type (type-of condition))))))))
+    (exhaustion-evidence arguments exhausted-by)))
 
 (defun rechecker (reference implementation)
   (lambda (args)
@@ -141,7 +166,10 @@ binds the implementation for each check without changing a global definition."
             witness)))
 
 (defun run-once (implementation seed trials)
-  "Run the ordinary checker, keeping all calls separate from its measured trial counts."
+  "Run the ordinary checker, keeping all calls separate from its measured trial counts.
+
+Return the run, its calls and whether the implementation exhausted a resource. An
+exhausted run has no result, so it reports the call without trial counts."
   (let* ((calls nil) (problem nil) (problem-call nil)
          (*implementation* implementation)
          (*record-call*
@@ -149,38 +177,51 @@ binds the implementation for each check without changing a global definition."
              (when (eq kind :arguments) (push items calls))
              (unless (or problem (every #'scalar-p items))
                (setf problem (if (eq kind :arguments) :unsupported-input :unsupported-value)
-                     problem-call (length calls))))))
-    (handler-case
-        (let* ((result (check-function 'target :seed seed :trials trials))
-               (dim (find :checked-trials (getf (evidence-summary result) :dimensions)
-                          :key (lambda (item) (getf item :kind))))
-               (counts (getf dim :counts))
-               (status (property-result-status result))
-               (checked (when (eq :collected (getf dim :availability)) (getf dim :value)))
-               (failure (property-result-failure-evidence result))
-               (shrunk (property-result-shrunk-evidence result)))
-          ;; Shrink calls follow the original failure. A signalling call can
-          ;; reach the target without increasing the checked count.
-          (when (and problem-call checked
-                     (case status
-                       (:failed (> problem-call checked))
-                       (:error (> problem-call (1+ checked)))))
-            (setf problem nil))
-          (values
-           (list :status status :checked checked
-                 :rejected (getf counts :rejected) :calls (length calls)
-                 :original (evidence failure) :shrunk (evidence shrunk)
-                 :options (property-result-options result)
-                 :provenance (property-result-provenance result) :problem problem)
-           (nreverse calls)))
-      (error (condition)
-        (list :status :error :problem :check-error :condition-type (type-of condition))))))
+                     problem-call (length calls)))))
+         (exhausted-by
+           (catch 'exhausted
+             (return-from run-once
+               (handler-case
+                   (let* ((result (check-function 'target :seed seed :trials trials
+                                                          :registry *contract-registry*))
+                          (dim (find :checked-trials
+                                     (getf (evidence-summary result) :dimensions)
+                                     :key (lambda (item) (getf item :kind))))
+                          (counts (getf dim :counts))
+                          (status (property-result-status result))
+                          (checked (when (eq :collected (getf dim :availability))
+                                     (getf dim :value)))
+                          (failure (property-result-failure-evidence result))
+                          (shrunk (property-result-shrunk-evidence result)))
+                     ;; Shrink calls follow the original failure. A signalling call can
+                     ;; reach the target without increasing the checked count.
+                     (when (and problem-call checked
+                                (case status
+                                  (:failed (> problem-call checked))
+                                  (:error (> problem-call (1+ checked)))))
+                       (setf problem nil))
+                     (values
+                      (list :status status :checked checked
+                            :rejected (getf counts :rejected) :calls (length calls)
+                            :original (evidence failure) :shrunk (evidence shrunk)
+                            :options (property-result-options result)
+                            :provenance (property-result-provenance result) :problem problem)
+                      (nreverse calls)))
+                 ((or error storage-condition) (condition)
+                   (list :status :error :problem :check-error
+                         :condition-type (type-of condition))))))))
+    (values (list :status :error :calls (length calls)
+                  :original (exhaustion-evidence (first calls) exhausted-by) :problem problem)
+            (reverse calls)
+            t)))
 
 (defun generated-row (entry witness recheck inputs seed trials rejected)
-  (multiple-value-bind (run calls) (run-once (getf entry :function) seed trials)
+  (multiple-value-bind (run calls exhausted-p) (run-once (getf entry :function) seed trials)
     (let* ((status (getf run :status)) (role (getf entry :role))
            (decision
              (cond ((getf run :problem) '(:verdict :inconclusive))
+                   (exhausted-p
+                    (failure-verdict (getf run :original) role (getf entry :expected) recheck))
                    ((or (null (getf run :checked)) (null (getf run :rejected))
                         (and (eq status :error) (null (getf run :original))))
                     '(:verdict :inconclusive :problem :incomplete-evidence))
@@ -287,11 +328,11 @@ separate. No verdict changes execution status, evidence policy or a definition."
                (or (not expected-p) (and trials-p (inputs-p expected-inputs))))
     (refuse :settings settings "check seed, trial count, minimum and expected input list"))
   (validate-implementations implementations examples)
-  (let ((*registry* registry)
+  (let ((*contract-registry* registry)
         (contract (find-function-spec 'target registry)))
     (unless (and contract (not (state-observing-contract-p contract)))
       (refuse :registry registry "register a stateless function spec for TARGET"))
-    (let ((data (function-spec-data 'target)))
+    (let ((data (function-spec-data 'target :registry registry)))
       (multiple-value-bind (rows baseline inputs)
           (compare-implementations implementations examples seed trials minimum-checked
                                    expected-inputs expected-p)

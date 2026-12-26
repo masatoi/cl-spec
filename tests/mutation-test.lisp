@@ -228,6 +228,124 @@
     (ok (not (cl-spec:find-function-spec 'target)))
     (ok (handler-case (progn (target 0) nil) (error () t)))))
 
+(defun allowed-p (value)
+  "Consult the dynamic registry, as an application predicate may do."
+  (cl-spec:validp 'allowed value))
+
+(defun shifted (x) (+ x 50))
+
+(deftest callbacks-see-the-callers-registry
+  ;; The selected registry supplies the contract. A predicate that omits
+  ;; :REGISTRY keeps reading the caller's, as it does under CHECK-FUNCTION.
+  (loop for (caller-limit contract-limit status expected valid)
+          in '((5 100 :failed :detected :false-rejection)
+               (100 5 :passed :missed :accepted))
+        do (let ((selected (cl-spec:make-hash-table-registry))
+                 (cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+             (flet ((allow (limit)
+                      (cl-spec:register-spec
+                       'allowed (cl-spec:normalize-spec-form `(range integer 0 ,limit)
+                                                             :name 'allowed))))
+               (allow caller-limit)
+               (let ((cl-spec:*registry* selected))
+                 (allow contract-limit)
+                 (cl-spec:defspec-function target
+                   (:args (x (range integer 0 5))) (:returns integer)
+                   (:post (allowed-p result)))
+                 (cl-spec:defspec-function shifted
+                   (:args (x (range integer 0 5))) (:returns integer)
+                   (:post (allowed-p result)))))
+             (ok (eq status (cl-spec:property-result-status
+                             (cl-spec:check-function 'shifted :registry selected
+                                                              :seed 1 :trials 5))))
+             (let ((report (check-mutations
+                            :shifted
+                            (list (reference #'identity)
+                                  (mutant :mutant #'shifted '(1) (post 0))
+                                  (list :id :same :role :alternative :function #'shifted))
+                            :revision "registry-1" :examples '((1)) :registry selected
+                            :seed 1 :trials 5)))
+               (dolist (mode '(:fixed :common :generated))
+                 (ok (eq :accepted (verdict report :baseline mode)))
+                 (ok (eq expected (verdict report :mutant mode)))
+                 (ok (eq valid (verdict report :same mode))))))))
+
+(declaim (notinline exhaust-stack))
+
+(defun exhaust-stack (x)
+  "Recurse without a base case. NOTINLINE keeps the pending addition on the stack."
+  (1+ (exhaust-stack x)))
+
+(defun exhausting-predicate-p (x)
+  (plusp (exhaust-stack x)))
+
+(deftest stack-exhaustion-is-confined-to-the-implementation-that-caused-it
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 10))) (:returns integer) (:post (= result x)))
+    (let* ((report (check-mutations
+                    :endless
+                    (list (reference #'identity)
+                          (mutant :endless #'exhaust-stack '(3) (post 0))
+                          (list :id :claimed-valid :role :alternative :function #'exhaust-stack)
+                          (mutant :zero (constantly 0) '(3) (post 0)))
+                    :revision "stack-1" :examples '((3)) :seed 1 :trials 5))
+           (witness (getf (candidate-row report :endless) :witness)))
+      (dolist (mode '(:fixed :common :generated))
+        (ok (eq :accepted (verdict report :baseline mode)))
+        (ok (eq :investigate (verdict report :endless mode)))
+        (ok (eq :unexpected-condition (getf (column report :endless mode) :problem)))
+        (ok (eq :false-rejection (verdict report :claimed-valid mode)))
+        (ok (eq :detected (verdict report :zero mode))))
+      (ok (getf witness :different))
+      (ok (subtypep (getf (getf witness :candidate) :condition-type) 'storage-condition))
+      (ok (equal '(3) (getf (getf (column report :endless :fixed) :first) :arguments))))))
+
+(deftest stack-exhaustion-while-shrinking-earns-no-detection-credit
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 0 1000))) (:returns integer) (:post (= result x)))
+    (let ((report (check-mutations
+                   :shrinking
+                   (list (reference #'identity)
+                         (mutant :small-inputs
+                                 (lambda (x) (if (< x 10) (exhaust-stack x) (1+ x)))
+                                 '(500) (post 0)))
+                   :revision "stack-4" :examples '((500)) :seed 1 :trials 5)))
+      ;; The ordinary failure still counts where nothing is shrunk.
+      (ok (eq :detected (verdict report :small-inputs :fixed)))
+      (ok (eq :detected (verdict report :small-inputs :common)))
+      (ok (eq :investigate (verdict report :small-inputs :generated)))
+      (ok (> 10 (first (getf (getf (column report :small-inputs :generated) :original)
+                             :arguments)))))))
+
+(deftest stack-exhaustion-does-not-satisfy-a-required-error
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 10))) (:signals error))
+    (let ((report (check-mutations
+                   :required-error
+                   (list (reference (lambda (x) (error "Refused ~D." x)))
+                         (mutant :endless #'exhaust-stack '(3) '(:missing-condition)))
+                   :revision "stack-2" :examples '((3)))))
+      (ok (eq :accepted (verdict report :baseline :fixed)))
+      (ok (eq :investigate (verdict report :endless :fixed))))))
+
+(deftest stack-exhaustion-in-the-contract-is-a-checker-problem
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 10))) (:returns integer)
+      (:post (exhausting-predicate-p result)))
+    (let ((report (check-mutations
+                   :broken-contract
+                   (list (reference #'identity)
+                         (list :id :same :role :alternative :function #'identity))
+                   :revision "stack-3" :examples '((3)) :seed 1 :trials 5)))
+      (ok (eq :inconclusive (verdict report :baseline :fixed)))
+      (ok (eq :check-error (getf (column report :baseline :fixed) :problem)))
+      (ok (eq :inconclusive (verdict report :same :fixed)))
+      (ok (eq :inconclusive (verdict report :baseline :generated))))))
+
 (deftest measurement-retains-backend-provenance-and-rejected-counts
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
     (cl-spec:defspec-function target
