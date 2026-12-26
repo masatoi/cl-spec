@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+- Keep the caller's `*registry*` visible to callbacks in
+  `cl-spec/mutation:check-mutations`. With a different `:registry`, a predicate
+  that reads the dynamic default could reverse `:detected`, `:missed` and
+  `:false-rejection`. The selected registry still supplies the contract. Rerun
+  comparisons that passed `:registry` and used such a predicate.
+- Report an implementation that exhausts the control stack in its own row of a
+  mutation report. The condition escaped `check-mutations` and discarded the
+  results of every other implementation.
+- Correct guides that called the `describe-*` views unimplemented, and add the
+  upgrade notes missing from 1.3.0 and 1.4.0 below.
+
 ## v1.4.0
 
 - Compare pure functions against one contract with the optional
@@ -33,6 +46,12 @@
   dimension means the report has no measurement for it. The `:exercise` plan
   still uses `:plist-v1`. Evidence policy v1 and both saved counterexample
   formats are unchanged.
+- `(getf (schema-info) :coverage-protocol)` reports `:arguments-v2` as its
+  `:provider-version`, where 1.3.0 reported `:plist-v1`. Compare a report with
+  the new `:provider-versions` list. The new dimensions count towards
+  `:dimension-limit`, so discovery that was `:complete` can become `:partial`.
+  A range without an integer, such as `(range integer 1/3 2/3)`, is also
+  reported as unexpanded.
 - The ASDF versions of `cl-spec`, `cl-spec/check-it` and `cl-spec/instrument`,
   generated-run provenance and mutation reports now identify cl-spec 1.4.0.
 
@@ -85,6 +104,8 @@
   An independent mismatch still suffices. A keyword tag such as `:kind` still
   requires a readable plist, so `(not (tagged-by :kind (:a t)))` accepts 42.
   The `:reader-errored` diagnostic for a tag now identifies its `:tag-reader`.
+  This changes the result of `validp`, `validate` and `explain` as well as
+  contract verdicts.
 - Keep the caller's `*registry*` visible to callbacks in `check-requirements`,
   as in `check-contracts`. The selected registry still supplies the declarations.
 - Use the registry selected by `generator-for` for nested references and custom

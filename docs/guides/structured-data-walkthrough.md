@@ -89,7 +89,7 @@ whose value is `NIL` is present, and is distinct from an absent field.
 
 ```lisp
 (multiple-value-bind (values report)
-    (cl-spec:sample 'window :count 5 :seed 42 :registry *registry*)
+    (cl-spec:sample 'cl-spec/examples/structured-data::window :count 5 :seed 42 :registry *registry*)
   (values values report))
 ```
 
@@ -132,7 +132,8 @@ filter candidate requests, not arbitrary generator internals or wall-clock time.
 
 ```lisp
 (cl-spec:backend-capabilities (cl-spec:current-generator-backend)
-                              (cl-spec:find-spec 'window *registry*)
+                              (cl-spec:find-spec 'cl-spec/examples/structured-data::window
+                                                 *registry*)
                               :registry *registry*)
 ;; => (:GENERATION :AVAILABLE :SHRINKING :AVAILABLE)
 ```
@@ -284,7 +285,7 @@ find nothing.
 | `and` | full validation always | one selected source plus a bounded filter | follows the selected source; a custom-generator source is not shrunk (`:none`) | see the AND rules above |
 | `defspec-function` | argument/return/post/signals contracts | yes | yes | a top-level `:signals` excludes `:returns`/`:post`; named `:cases` mix both outcomes (§17, §17.2) |
 | Properties | `defproperty`, `run-property`, replay | yes | yes | a custom shrinker can reduce the value of the sole argument |
-| `describe-*` | — | — | — | stubs; not usable API |
+| `describe-*` | text views of specs, properties, contracts and requirements | — | — | print the structured data and run no check |
 
 `backend-capabilities` describes a spec object used as the root. For a
 property, `property-data` and the run's `result-data` report the strategy for
@@ -309,8 +310,8 @@ Guarantee boundaries:
   [Function Spec cases walkthrough](function-spec-cases-walkthrough.md)).
   Expected-error contracts and case-carrying contracts are not supported by
   runtime instrumentation.
-- `describe-spec` and `describe-property` are stubs and signal
-  `not-implemented`; they are not usable API.
+- The text layout of `describe-spec` and `describe-property` can change during
+  1.x. Read `spec-data` and `property-data` when a program needs the content.
 
 ## Where to read more
 

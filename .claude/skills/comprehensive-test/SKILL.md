@@ -38,7 +38,7 @@ All testers and the coordinator MUST use these definitions consistently:
 Do NOT report these as bugs. Report them only if the docs claim otherwise or the
 behavior differs from what CLAUDE.md / the specification says:
 
-- `describe-*` printers are stubs signalling `not-implemented`
+- The text layout of the `describe-*` views may change during 1.x
 - Extended argument contracts (§73.1 beyond the D1 range) are deferred
 - Expected-error contracts, case-carrying contracts and state-observing
   (`:capture` / `:state-post`) contracts refuse runtime instrumentation
