@@ -161,7 +161,10 @@ Optional-field presence and numeric-boundary buckets are measured only by the
 opt-in [input coverage](coverage.md). When a stage of such a dimension was
 collected, `:limitations` reports `:partial-optional-field-coverage` /
 `:partial-boundary-coverage` instead of `:no-optional-field-coverage` /
-`:no-boundary-coverage`. Policy version 1 has no requirement kind for them, so
+`:no-boundary-coverage`. A recorded integer sign dimension similarly reports
+`:partial-sign-coverage` if a stage was collected and `:no-sign-coverage` if
+none was collected. Older reports without that dimension keep their previous
+limitations. Policy version 1 has no requirement kind for them, so
 they never affect `:assessment`. Combination coverage is not measured
 (`:no-combination-coverage`). There is no aggregation across runs or automatic
 unreachable-case exclusion. A declaration digest does not identify the target

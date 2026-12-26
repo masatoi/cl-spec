@@ -193,6 +193,13 @@ collection (`:unknown`) from a collection that was never attempted
 including a collected `NIL`. [Evidence sufficiency](guides/evidence-sufficiency.md)
 [Input coverage](guides/coverage.md)
 
+Coverage schema version 1 supports both `:plist-v1` and `:arguments-v2`.
+Consult the saved schema for the actual provider, dimensions and inapplicable
+buckets. The second provider adds observed integer argument boundaries and
+signs. A missing dimension in an earlier report carries no measurement.
+The exercise plan stays on `:plist-v1`. Neither provider changes policy v1 or
+the counterexample format.
+
 ## Saved counterexamples and replay
 
 A newer 1.x release can deserialize artifacts written by an earlier 1.x release

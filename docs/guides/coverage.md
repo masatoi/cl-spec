@@ -25,11 +25,62 @@ can use the same named plist spec and receive independent draws.
 The trial budget remains authoritative; unattempted entries stay `:pending`.
 An `:attempted` entry does not claim that its bucket reached the target.
 
-The initial provider discovers plist optional-key presence, open-plist extra-key
-presence, and lower/upper/interior buckets for finite integer ranges declared
-as plist field values. A range declared directly as an argument, outside
-any plist, is not a dimension in this provider and is not reported under
-`:unexpanded` either.
+## Required integer arguments
+
+Use `:observe` to see whether a generator reaches a useful sign or endpoint,
+and whether a precondition keeps that input from reaching the target.
+
+```lisp
+(let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+  (cl-spec:defspec-function identity
+    (:args (x (range integer -2 3))) (:pre (not (zerop x))) (:returns integer))
+  (let* ((run (cl-spec:check-function 'identity :seed 42 :trials 100
+                :options '(:coverage (:mode :observe))))
+         (coverage (cl-spec:coverage-data run)))
+    (values (cl-spec:format-check-summary run)
+            (getf coverage :dimensions))))
+```
+
+Compare the `:zero` counts at `:generated`, `:domain-valid` and `:checked`.
+The last is zero even when the generator drew zero. For a deterministic
+check, call `(cl-spec:check-call 'identity '(0) :coverage '(:mode :observe))`
+inside the registry binding. That call reaches `:domain-valid`, then stops.
+
+Only a required positional parameter with an inline integer range gains
+these dimensions. Named references, optional, rest and keyword parameters
+and ordinary property bindings keep their earlier behavior.
+
+| Range | Boundary buckets | Applicable sign buckets |
+|---|---|---|
+| `(range integer -2 3)` | lower, upper, interior | negative, zero, positive |
+| `(range integer -100 *)` | lower | negative, zero, positive |
+| `(range integer * 0)` | upper | negative, zero |
+| `(range integer 2 2)` | lower and upper on the same input | positive |
+| `(range integer * *)` | none | negative, zero, positive |
+
+The two structural IDs for argument `x` end in `:numeric-boundary` and
+`:numeric-sign`, for example `(:call-arguments (:argument x) :numeric-sign)`.
+Each has an empty field path. A missing endpoint is NIL in the dimension.
+The generator's draw window cannot create an endpoint. Lower bounds round up
+and upper bounds round down. An empty integer interval or an explicit
+non-finite number is recorded as `:unsupported-boundary`. Use `*` for an
+unbounded end. An impossible sign or interior appears in
+`:inapplicable-buckets`. Read that metadata before interpreting a zero count.
+`format-check-summary` shows the saved checked counts and prints `n/a` for
+inapplicable buckets. The individual stages remain available in `coverage-data`.
+
+Observation adds no predicate, reader or target calls. Integer arguments have
+`:targetable nil` and `:targeting-reason :observation-only`. Plist discovery
+uses the dimension budget first. Remaining slots go to integer arguments in
+declaration order, boundary before sign. `:exercise` retains the plist-only
+schema, plan and trial budget. Integer counts cannot establish how frequently
+two arguments are equal. Keep a fixed example for a relation such as
+withdrawing the entire balance.
+
+## Plist fields
+
+Plist discovery covers optional-key presence, open-plist extra-key presence
+and lower/upper/interior buckets for finite integer ranges declared as fields.
 Integer endpoints are rounded inward. Singleton ranges hit both lower and upper;
 ranges with no interior integers declare the interior bucket inapplicable.
 Nested plists and finite references are followed. Absent parents and omitted
@@ -41,7 +92,11 @@ recursive references (`:recursive-reference`) and discovery limits
 (`:depth-limit`, `:dimension-limit`) are reported under `:unexpanded`; discovery
 is then `:partial`.
 
+## Reading a report
+
 Each dimension has a structural `:id`, argument/field path, kind and buckets.
+The schema records provider `:arguments-v2` when discovering inline integer
+arguments. Plist-only schemas retain `:plist-v1`. Both use schema version 1.
 Reports save the starting definition digest, schema, capabilities, options and
 per-stage counters. Reading `coverage-data` returns a copy without executing code
 or consulting the current registry. Result projections and `evidence-summary`
@@ -104,5 +159,5 @@ The internal extension protocol separates `definition-coverage-schema` and
 Providers must emit bounded, copyable protocol data and never call application
 predicates/readers. Future providers can use the same stages and saved-report shape.
 This release does not measure argument supply, tagged branches, collection lengths
-or combinations, and it introduces no coverage sufficiency policy. Measured plist
+or combinations, and it introduces no coverage sufficiency policy. Measured
 dimensions remain partial evidence, never a correctness proof.

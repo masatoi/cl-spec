@@ -33,7 +33,7 @@
     (:post (equal (fixture-check-result-coverage observation) result))))
 
 (defun cl-spec/specs/coverage:register-generated-coverage-properties ()
-  "Register a check for ordinary-trial counts across coverage projections."
+  "Register checks for ordinary-trial counts and direct integer argument buckets."
   (defproperty generated-coverage-counts-only-ordinary-trials ((seed (range integer 0 100000)))
     "A retained shrink may change the field's bucket while coverage still counts the original."
     (:about cl-spec:coverage-data cl-spec:result-data cl-spec:evidence-summary)
@@ -73,4 +73,31 @@
                                (eql 1 (second (assoc :present buckets)))
                                (eql 0 (second (assoc :absent buckets)))))
              (equal report (getf (cl-spec:result-data run) :coverage))
-             (equal report (getf (cl-spec:evidence-summary run) :coverage)))))))
+             (equal report (getf (cl-spec:evidence-summary run) :coverage))))))
+  (defproperty integer-coverage-distinguishes-boundary-and-sign ((x (range integer -1 1)))
+    "Check sign and boundary counts independently on a direct, single-argument call."
+    (:about cl-spec:coverage-schema cl-spec:coverage-data)
+    (:tags :cl-spec-self)
+    (:trials (:smoke 3 :normal 12))
+    (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+      (defspec-function identity (:args (n (range integer -1 1))) (:returns integer))
+      (let* ((schema (cl-spec:coverage-schema (cl-spec:find-function-spec 'identity)))
+             (call (cl-spec:check-call 'identity (list x) :coverage '(:mode :observe)))
+             (report (cl-spec:coverage-data call))
+             (dimensions (getf report :dimensions)))
+        (flet ((counts (kind)
+                 (let* ((row (find kind dimensions :key (lambda (d) (getf d :kind))))
+                        (stage (find :checked (getf row :stages)
+                                     :key (lambda (s) (getf s :stage)))))
+                   (getf stage :buckets))))
+          (and (equal schema (getf report :schema))
+               (equal (counts :numeric-boundary)
+                      (case x
+                        (-1 '((:lower 1) (:upper 0) (:interior 0)))
+                        (0 '((:lower 0) (:upper 0) (:interior 1)))
+                        (1 '((:lower 0) (:upper 1) (:interior 0)))))
+               (equal (counts :numeric-sign)
+                      (case x
+                        (-1 '((:negative 1) (:zero 0) (:positive 0)))
+                        (0 '((:negative 0) (:zero 1) (:positive 0)))
+                        (1 '((:negative 0) (:zero 0) (:positive 1)))))))))))

@@ -4870,6 +4870,7 @@ registryを消去・交換した場合は`cl-spec/specs:register-specifications`
 | `evidence-summary` / `assess-evidence` | 直接fixtureの実行結果からchecked件数（0か1）を照合する。単一の`:min-checked-trials`要件について任意の正整数の閾値と不足件数を検査し、空のpolicy、ベクタで渡した要件、不正なversion・kind・countを拒否する |
 | `coverage-schema` / `coverage-data` | 入力schemaのdigestが得られる宣言では、coverage discoveryのdigestと完全性を照合する。直接fixtureでは保存した計測値または未測定理由を照合する |
 | 生成実行のcoverage | 通常試行は任意キーを含み、採用した縮小候補はそのキーを省く固定列を使う。各計測段階の通常試行数は1、キーありの件数は1、キーなしの件数は0とし、`coverage-data`・`result-data`・`evidence-summary`の報告を照合する |
+| 必須位置引数の整数coverage | `(range integer -1 1)` を直接宣言した関数の単発検査で、境界と符号の件数を独立に照合する。観測時は実在する有限端だけを境界とし、`:exercise` の対象は従来のplistに限る。詳細は[入力カバレッジ](guides/coverage.md#required-integer-arguments)を参照。 |
 | 状態フレーム | 許可済みキーへの更新は成功する。別のキーの追加・置換・削除ではobserver名、キー、変更前後の存在と値を照合する。呼出し後にテーブルを変更しても、保存済みの違反証拠は検査時点の状態を保持する |
 | `observation-failure-p` / `failure-identities-match-p` | 失敗観測の判定とfailure identityの反射性 |
 | registry往復 | `register-*`→`find-*`の同一性、`register-*`の戻り値と`find-*`のfound-p（未登録名はNIL・NIL）、`registry-clear`がregistryを返すこと、`list-*`の含有、逆引きindexの更新、4種すべての定義に対する`clear-registry`の空化、名前順でない登録に対する`list-*`・逆引き問い合わせのソート順、4種すべての同名再登録による置換、異なるpackageの同名symbolを別entryとして保持し名前・package名の順に並べること |

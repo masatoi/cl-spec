@@ -136,4 +136,5 @@
     #+(and sbcl sb-thread) checkpoint-delivers-expired-clock-and-observes-cleanup
     custom-shrink-search-honors-identity-and-budget
     state-frames-report-only-forbidden-changes
-    generated-coverage-counts-only-ordinary-trials))
+    generated-coverage-counts-only-ordinary-trials
+    integer-coverage-distinguishes-boundary-and-sign))

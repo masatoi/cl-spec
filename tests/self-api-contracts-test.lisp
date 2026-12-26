@@ -863,6 +863,28 @@ REPLACEMENT is a function of the original definition and the call's arguments."
                      report))
                  law)))))))
 
+(deftest integer-coverage-law-detects-an-incorrect-sign-count
+  (let ((*registry* (make-hash-table-registry))
+        (law 'cl-spec/specs::integer-coverage-distinguishes-boundary-and-sign))
+    (register-specifications)
+    (let ((discovered (member law (properties-for 'cl-spec:coverage-data))))
+      (ok discovered)
+      (when discovered
+        (ok (eq :passed (property-result-status (cl-spec:run-property law :seed 42))))
+        (ok (eq :failed
+                (law-status-while
+                 'cl-spec:coverage-data
+                 (lambda (original result)
+                   (let* ((report (funcall original result))
+                          (sign (find :numeric-sign (getf report :dimensions)
+                                      :key (lambda (row) (getf row :kind))))
+                          (stage (find :checked (getf sign :stages)
+                                       :key (lambda (s) (getf s :stage))))
+                          (zero (assoc :zero (getf stage :buckets))))
+                     (when zero (incf (second zero)))
+                     report))
+                 law)))))))
+
 (defun unsigned-ratios (value)
   "Return VALUE with every ratio in it replaced by its absolute value."
   (typecase value

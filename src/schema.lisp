@@ -92,12 +92,13 @@ Every call returns a fresh copy, so a caller may change what it is given."
          :entity-kinds '(:spec :property :function-spec)
          :record-kinds '(:definition :result)
          :coverage-protocol
-         '(:schema-version 1 :provider-version :plist-v1
+         '(:schema-version 1 :provider-version :arguments-v2
+            :provider-versions (:plist-v1 :arguments-v2)
            :record-kinds (:coverage-schema :coverage-report)
            :modes (:observe :exercise)
            :stages (:generated :domain-valid :pre-admitted :target-observed :checked)
            :availability-states (:collected :not-collected :not-applicable)
-           :dimension-kinds (:field-presence :extra-key-presence :numeric-boundary)
+           :dimension-kinds (:field-presence :extra-key-presence :numeric-boundary :numeric-sign)
            :discovery-states (:complete :partial :unsupported))
          :evidence-protocol
          '(:schema-version 1 :policy-version 1

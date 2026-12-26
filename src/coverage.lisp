@@ -83,7 +83,7 @@
         :definition-digest-complete (getf metadata :definition-digest-complete)))
 
 (defgeneric coverage-inputs (definition)
-  (:documentation "Return ordered (name spec) roots for the definition's call arguments."))
+  (:documentation "Return ordered (name spec) roots and, for functions, the required positional count."))
 
 (defgeneric coverage-bindings (definition arguments)
   (:documentation "Return supplied argument bindings without validation or application code."))
@@ -121,14 +121,16 @@
 (defgeneric definition-coverage-schema (definition registry options)
   (:documentation "Discover bounded input dimensions; providers must not execute application code.")
   (:method ((definition t) registry options)
-    (plist-coverage-schema (coverage-inputs definition) registry
-                           (getf options :dimension-limit 1024)
-                           (getf options :depth-limit 32))))
+    (multiple-value-bind (roots required-count) (coverage-inputs definition)
+      (plist-coverage-schema roots registry
+                             (getf options :dimension-limit 1024)
+                             (getf options :depth-limit 32)
+                             (if (eq :exercise (getf options :mode)) 0 (or required-count 0))))))
 
 (defgeneric observe-coverage-dimension (kind dimension bindings)
   (:documentation "Project input to bucket names, :UNKNOWN or :NOT-APPLICABLE without user code.")
   (:method ((kind t) dimension bindings)
-    (if (member kind '(:field-presence :extra-key-presence :numeric-boundary))
+    (if (member kind '(:field-presence :extra-key-presence :numeric-boundary :numeric-sign))
         (observe-dimension dimension bindings)
         :unknown)))
 
@@ -142,8 +144,9 @@
 (defun coverage-schema (definition &key (registry *registry*))
   "Describe statically observable input dimensions of a property or function spec.
 
-DEFINITION is the property or function spec object; anything else is refused
-with INVALID-ARGUMENT."
+DEFINITION is a property or function spec object. Other inputs signal
+INVALID-ARGUMENT. Required positional integer ranges have observation-only
+boundary and sign dimensions. The exercise plan uses only plist dimensions."
   (unless (coverage-definition-p definition)
     (error 'invalid-argument :operator 'coverage-schema :argument :definition
                              :datum definition :expected-type '(satisfies coverage-definition-p)

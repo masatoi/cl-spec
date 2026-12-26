@@ -1514,10 +1514,11 @@ read the structured data.
 
 Opt-in coverage separates generated inputs, validated inputs, precondition admission,
 target observations and completed checks. `coverage-schema` describes dimensions;
-`coverage-data` reads saved facts. The first provider covers plist optional fields,
-extra keys and finite integer field boundaries. `:observe` preserves seeded draws;
-`:exercise` attempts a bounded bucket plan. Neither changes `:passed` or evidence
-policy version 1. See the [coverage guide](docs/guides/coverage.md).
+`coverage-data` reads saved facts. For a required positional argument declared
+as `(range integer ...)`, `:observe` records boundaries and signs separately.
+It preserves seeded draws. Plist optional keys, extra keys and finite integer
+field boundaries also support a bounded `:exercise` plan. Neither mode changes
+`:passed` or evidence policy version 1. See the [coverage guide](docs/guides/coverage.md).
 
 ## Testing
 

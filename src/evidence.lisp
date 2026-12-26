@@ -130,7 +130,10 @@
   (let ((rows (getf (getf facts :coverage) :dimensions)))
     (loop for (kind absent partial) in
           '((:field-presence :no-optional-field-coverage :partial-optional-field-coverage)
-            (:numeric-boundary :no-boundary-coverage :partial-boundary-coverage))
+            (:numeric-boundary :no-boundary-coverage :partial-boundary-coverage)
+            (:numeric-sign :no-sign-coverage :partial-sign-coverage))
+          ;; Results without an integer sign dimension keep their earlier limitations.
+          when (or (not (eq kind :numeric-sign)) (dimension rows kind))
           collect (if (some (lambda (row)
                                (and (eq kind (getf row :kind))
                                     (some (lambda (stage)

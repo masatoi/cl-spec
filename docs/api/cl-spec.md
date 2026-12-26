@@ -641,8 +641,9 @@ Return fresh data, marking digest details absent in older artifacts as not colle
 Describe statically observable input dimensions of a property or function spec.
 
 ```text
-DEFINITION is the property or function spec object; anything else is refused
-with INVALID-ARGUMENT.
+DEFINITION is a property or function spec object. Other inputs signal
+INVALID-ARGUMENT. Required positional integer ranges have observation-only
+boundary and sign dimensions. The exercise plan uses only plist dimensions.
 ```
 
 <a name="current-generator-backend"></a>
@@ -891,6 +892,7 @@ Return one line describing RESULT's saved execution status and evidence.
 With POLICY, report the explicit assessment, observed shortfalls and missing
 measurements. Omitting POLICY shows unassessed evidence and any observed gaps.
 Accepts the generated and direct results supported by EVIDENCE-SUMMARY.
+Observed integer arguments include their saved checked bucket counts.
 With an output STREAM, write the line and a newline and return NIL.
 T selects standard output. Formatting never reruns the check.
 ```

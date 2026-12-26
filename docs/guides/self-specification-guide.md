@@ -391,6 +391,7 @@ tests that rely on the bundle, as described in [the evaluation guide](../../eval
 | Ordered custom shrinking | `check-function`, `property-result-shrink-report` | `custom-shrink-search-honors-identity-and-budget` | `self-specs-test`, `self-api-contracts-test`, `custom-shrinker-test` | — |
 | State frame violations | `register-hash-table-state-observer`, `check-call`, `call-check-data` | `state-frames-report-only-forbidden-changes` | `self-specs-test`, `self-api-contracts-test`, `state-frame-test` | — |
 | Coverage of ordinary generated trials | `coverage-data`, `result-data`, `evidence-summary` | `generated-coverage-counts-only-ordinary-trials` | `self-specs-test`, `self-api-contracts-test`, `coverage-run-test` | — |
+| Integer argument coverage | `coverage-schema`, `coverage-data` | `integer-coverage-distinguishes-boundary-and-sign` | `self-api-contracts-test`, `integer-coverage-test` | — |
 | Law requirement resolution and saved evidence | `requirements-data`, `check-requirements`, `assess-requirements` | `requirement-check-distinguishes-missing-specification-and-violation`, `requirement-evidence-follows-policy-and-law-revision` | `self-specs-test`, `self-api-contracts-test` | — |
 
 The suite properties register a contract and property under the same name and
