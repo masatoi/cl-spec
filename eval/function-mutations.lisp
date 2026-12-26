@@ -29,13 +29,12 @@
                           (list :witness witness :expected signature)))))
 
 (defun fixed-table (name candidates inputs witness signature)
-  "Project the fixed column into the compact comparison table."
+  "Retain the full report and the examples' original flat access to the fixed column."
   (let ((report (check-mutations name (implementations candidates witness signature)
                                  :examples inputs :revision "function-mutations-v1")))
     (setf (getf report :rows)
           (loop for row in (getf report :rows)
-                collect (append (list :id (getf row :id) :role (getf row :role))
-                                (getf row :fixed))))
+                collect (append row (getf row :fixed))))
     report))
 
 (defun register-withdrawal (contract)

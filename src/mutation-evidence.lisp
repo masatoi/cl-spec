@@ -7,6 +7,7 @@
                 #:trial-observation-arguments #:trial-observation-arguments-mutated-p
                 #:trial-observation-case #:trial-observation-reason
                 #:trial-observation-outcome #:trial-observation-explanation)
+  (:import-from #:cl-spec/src/execution #:same-value-p)
   (:export #:scalar-p #:evidence #:witness-data #:passing-verdict #:failure-verdict
            #:baseline-problem #:matching-calls-p #:verdict-counts))
 
@@ -83,7 +84,7 @@
       ((and (eq status :error) (member reason '(:condition :condition-spec)))
        '(:verdict :investigate :problem :unexpected-condition))
       ((not (eq status :failed)) '(:verdict :inconclusive :problem :unchecked))
-      ((not (equal expected signature)) '(:verdict :investigate :problem :unexpected-clause))
+      ((not (same-value-p expected signature)) '(:verdict :investigate :problem :unexpected-clause))
       (t
        (multiple-value-bind (ref retry) (funcall recheck (getf observation :arguments))
          (append
@@ -92,7 +93,7 @@
              '(:verdict :inconclusive :problem :reference))
             ((getf retry :problem) (list :verdict :inconclusive :problem (getf retry :problem)))
             ((and (eq :failed (getf retry :status))
-                  (equal signature (getf retry :signature))
+                  (same-value-p signature (getf retry :signature))
                   (eq reason (getf retry :reason))
                   (eq (getf observation :case) (getf retry :case)))
              '(:verdict :detected))

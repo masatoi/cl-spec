@@ -309,3 +309,32 @@
       (dolist (mode '(:fixed :common :generated))
         (ok (eq :investigate (verdict report :other mode)))
         (ok (eq :detected (verdict report :right mode)))))))
+
+(deftest copied-vector-constants-preserve-their-clause-identity
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 1))) (:returns (member 1 #(99))))
+    (flet ((signature (value)
+             (list :return-value :return-spec
+                   (list (list :kind :not-member :expected (list :member 1 (vector value)))))))
+      (let* ((entries (list (reference #'identity)
+                            (mutant :same #'1+ '(1) (signature 99))
+                            (mutant :other #'1+ '(1) (signature 98))))
+             (report (check-mutations :vector entries :revision "copied"
+                                      :examples '((1) (1)) :seed 42 :trials 10)))
+        (dolist (mode '(:fixed :common :generated))
+          (ok (eq :detected (verdict report :same mode)))
+          (ok (eq :investigate (verdict report :other mode))))
+        (ok (eql 10 (getf (column report :same :common) :violations)))))))
+
+(deftest missing-a-required-condition-can-be-a-reproducible-failure
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 3))) (:signals (type simple-error)))
+    (let* ((base (lambda (n) (error "Invalid ~A" n)))
+           (entries (list (reference base)
+                          (mutant :none #'identity '(1) '(:missing-condition))))
+           (report (check-mutations :need-error entries :revision "missing"
+                                    :examples '((1)) :seed 42 :trials 5)))
+      (dolist (mode '(:fixed :common :generated))
+        (ok (eq :detected (verdict report :none mode)))))))
