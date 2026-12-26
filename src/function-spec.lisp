@@ -130,7 +130,7 @@
                 #:trial-observation-outcome-kind)
   (:import-from #:cl-spec/src/explain
                 #:explain-data #:expected-descriptor)
-  (:export #:make-function-check-property #:precondition-refuses-p
+  (:export #:make-function-check-property #:precondition-refuses-p #:*target-case*
            #:resolve-function-spec #:check-function-arguments
            #:function-spec
            #:function-spec-name
@@ -937,6 +937,12 @@ CAPTURES follow BOUND-VALUES as arguments to the postcondition."
                              nil value))))
              (t (make-trial-classification :status :passed :value value)))))))))
 
+(defvar *target-case* nil
+  "Name of the case selected for the active target call, or NIL.
+
+A nonlocal exit from the target discards the trial's classification. A caller
+that handles one reads the case here without evaluating the guards again.")
+
 (defmethod evaluate-trial ((property function-check-property) arguments &key context)
   "Capture state, select a case, call the target once, classify, then check state.
 
@@ -1055,7 +1061,8 @@ its classification. Nothing is re-run to build the evidence."
                                  (progn
                                    (mark-run-phase :target)
                                    (when target-entry (funcall target-entry))
-                                   (invoke-target-once (checked-target property) arguments)))
+                                   (let ((*target-case* (and case (function-case-name case))))
+                                     (invoke-target-once (checked-target property) arguments))))
                               (target-condition
                                 (when (eq :signaled (call-outcome-kind raw-outcome))
                                   (call-outcome-condition raw-outcome))))

@@ -9,7 +9,9 @@
   comparisons that passed `:registry` and used such a predicate.
 - Report an implementation that exhausts the control stack in its own row of a
   mutation report. The condition escaped `check-mutations` and discarded the
-  results of every other implementation.
+  results of every other implementation. If it happens while shrinking, the
+  original failure still decides the verdict and `:interruption` records the
+  candidate.
 - Correct guides that called the `describe-*` views unimplemented, and add the
   upgrade notes missing from 1.3.0 and 1.4.0 below.
 

@@ -301,23 +301,82 @@
       (ok (subtypep (getf (getf witness :candidate) :condition-type) 'storage-condition))
       (ok (equal '(3) (getf (getf (column report :endless :fixed) :first) :arguments))))))
 
-(deftest stack-exhaustion-while-shrinking-earns-no-detection-credit
+(deftest stack-exhaustion-while-shrinking-keeps-the-original-failure
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defgenerator shrink-twice ()
+      (:shrink (args) (case (first args) (37 '((1))) (1 '((0)))))
+      '(37))
+    (flet ((run (function)
+             (check-mutations :shrinking
+                              (list (reference #'identity)
+                                    (mutant :wrong function '(37) (post 0))
+                                    (list :id :valid :role :alternative :function function))
+                              :revision "stack-4" :examples '((37)) :seed 1 :trials 5))
+           (check-interruption (run origin)
+             (let ((interruption (getf run :interruption)))
+               (ok (equal '(37) (getf (getf run :original) :arguments)))
+               (ok (eq :shrinking (getf interruption :phase)))
+               (ok (eq origin (getf interruption :origin)))
+               (ok (equal '(0) (getf interruption :arguments)))
+               (ok (subtypep (getf interruption :condition-type) 'storage-condition)))))
+      (cl-spec:defspec-function target
+        (:args (x (range integer 0 1000))) (:args-generator shrink-twice)
+        (:returns integer) (:post (= result x)))
+      (let* ((report (run (lambda (x) (if (zerop x) (exhaust-stack x) (1+ x)))))
+             (generated (column report :wrong :generated)))
+        (dolist (mode '(:fixed :common :generated))
+          (ok (eq :detected (verdict report :wrong mode)))
+          (ok (eq :false-rejection (verdict report :valid mode))))
+        (ok (eq :failed (getf generated :status)))
+        (ok (eql 1 (getf generated :checked)))
+        (ok (eql 0 (getf generated :rejected)))
+        (ok (eql 3 (getf generated :calls)))
+        (ok (equal (post 0) (getf (getf generated :original) :signature)))
+        (check-interruption generated :implementation))
+      ;; A predicate that exhausts the stack on a candidate cannot erase it either.
+      (cl-spec:defspec-function target
+        (:args (x (range integer 0 1000))) (:args-generator shrink-twice)
+        (:returns integer)
+        (:post (if (eql result -1) (exhausting-predicate-p result) (= result x))))
+      (let ((report (run (lambda (x) (if (zerop x) -1 (1+ x))))))
+        (ok (eq :detected (verdict report :wrong :generated)))
+        (check-interruption (column report :wrong :generated) :contract)))))
+
+(deftest stack-exhaustion-while-shrinking-keeps-a-checker-error-inconclusive
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defgenerator shrink-to-one ()
+      (:shrink (args) (when (= 37 (first args)) '((1))))
+      '(37))
     (cl-spec:defspec-function target
-      (:args (x (range integer 0 1000))) (:returns integer) (:post (= result x)))
+      (:args (x (range integer 0 1000))) (:args-generator shrink-to-one)
+      (:returns (satisfies plusp)))
     (let ((report (check-mutations
-                   :shrinking
+                   :checker-error
                    (list (reference #'identity)
-                         (mutant :small-inputs
-                                 (lambda (x) (if (< x 10) (exhaust-stack x) (1+ x)))
-                                 '(500) (post 0)))
-                   :revision "stack-4" :examples '((500)) :seed 1 :trials 5)))
-      ;; The ordinary failure still counts where nothing is shrunk.
-      (ok (eq :detected (verdict report :small-inputs :fixed)))
-      (ok (eq :detected (verdict report :small-inputs :common)))
-      (ok (eq :investigate (verdict report :small-inputs :generated)))
-      (ok (> 10 (first (getf (getf (column report :small-inputs :generated) :original)
-                             :arguments)))))))
+                         (list :id :other :role :alternative
+                               :function (lambda (x) (if (= x 1) (exhaust-stack x) :bad))))
+                   :revision "stack-5" :examples '((37)) :seed 1 :trials 5)))
+      (dolist (mode '(:fixed :common :generated))
+        (ok (eq :inconclusive (verdict report :other mode)))
+        (ok (eq :checker-error (getf (column report :other mode) :problem)))))))
+
+(deftest stack-exhaustion-retains-the-selected-case
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (guard-calls 0))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 10)))
+      (:cases (:positive (:when (progn (incf guard-calls) (plusp x))) (:returns integer))
+              (:other (:when (not (plusp x))) (:returns integer))))
+    (let ((report (check-mutations
+                   :cases
+                   (list (reference #'identity)
+                         (list :id :other :role :alternative :function #'exhaust-stack))
+                   :revision "stack-6" :examples '((3)) :seed 1 :trials 5)))
+      (ok (eq :positive (getf (getf (column report :other :fixed) :first) :case)))
+      (ok (eq :positive (getf (getf (column report :other :common) :first) :case)))
+      (ok (eq :positive (getf (getf (column report :other :generated) :original) :case)))
+      ;; Two fixed calls, five reference trials, one common call and one trial.
+      (ok (eql 9 guard-calls)))))
 
 (deftest stack-exhaustion-does-not-satisfy-a-required-error
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
@@ -611,7 +670,21 @@
         (ok (eql 1 (getf changed :checked)))
         (ok (equal '(2) (getf (getf changed :original) :arguments)))
         (ok (eq :investigate (getf changed :verdict)))
-        (ok (eq :input-mismatch (getf changed :problem)))))))
+        (ok (eq :input-mismatch (getf changed :problem))))
+      ;; Exhausting the stack does not excuse a different input sequence.
+      (flet ((exhausted-at (n inputs)
+               (run (list :id :other :role :alternative
+                          :function (lambda (x) (if (= x n) (exhaust-stack x) x)))
+                    inputs)))
+        (let ((changed (exhausted-at 9 '((1) (2) (3) (9) (2) (3)))))
+          (ok (eq :error (getf changed :status)))
+          (ok (eql 0 (getf changed :checked)))
+          (ok (equal '(9) (getf (getf changed :original) :arguments)))
+          (ok (eq :investigate (getf changed :verdict)))
+          (ok (eq :input-mismatch (getf changed :problem))))
+        (let ((same (exhausted-at 2 '((1) (2) (3) (1) (2) (3)))))
+          (ok (eql 1 (getf same :checked)))
+          (ok (eq :false-rejection (getf same :verdict))))))))
 
 (deftest failed-fixed-reference-withholds-alternative-verdict
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
