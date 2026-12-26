@@ -17,6 +17,7 @@ Regenerate locally with:
 |---|---|---:|---|
 | `cl-spec` | `cl-spec` | 316 | [`cl-spec.md`](cl-spec.md) |
 | `cl-spec/instrument` | `cl-spec/instrument` | 13 | [`cl-spec-instrument.md`](cl-spec-instrument.md) |
+| `cl-spec/mutation` | `cl-spec/mutation` | 2 | [`cl-spec-mutation.md`](cl-spec-mutation.md) |
 | `cl-spec/rove` | `cl-spec/rove` | 1 | [`cl-spec-rove.md`](cl-spec-rove.md) |
 | `cl-spec/specs` | `cl-spec/specs` | 9 | [`cl-spec-specs.md`](cl-spec-specs.md) |
 | `cl-spec/src/backends/check-it` | `cl-spec/check-it` | 3 | [`cl-spec-check-it.md`](cl-spec-check-it.md) |

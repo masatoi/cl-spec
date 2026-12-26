@@ -3,12 +3,8 @@
 (defpackage #:cl-spec/eval/function-mutations
   (:use #:cl)
   (:import-from #:cl-spec/main
-                #:*registry* #:make-hash-table-registry #:defspec-function #:defgenerator
-                #:function-spec-data #:check-call #:call-check-result-observation
-                #:check-function #:property-result-status #:property-result-failure-evidence
-                #:property-result-shrunk-evidence #:trial-observation-arguments
-                #:trial-observation-status #:trial-observation-case #:trial-observation-reason
-                #:trial-observation-signature #:trial-observation-explanation #:evidence-summary)
+                #:*registry* #:make-hash-table-registry #:defspec-function #:defgenerator)
+  (:import-from #:cl-spec/mutation #:target #:check-mutations)
   (:import-from #:cl-spec/src/backends/check-it)
   (:export #:withdrawal-matrix #:generated-comparisons #:outcome-matrix #:summarize-comparisons))
 
@@ -16,86 +12,6 @@
 
 ;;; Only the pure integer examples below are supported. The target and registry
 ;;; are local to one evaluation. No existing function definition is replaced.
-
-(defvar *implementation*)
-(defvar *record-call* nil)
-
-(defun probe (&rest arguments)
-  (when *record-call* (funcall *record-call* arguments))
-  (apply *implementation* arguments))
-
-(defun observe (implementation arguments)
-  (let ((*implementation* implementation))
-    (call-check-result-observation (check-call 'probe arguments))))
-
-(defun evidence (observation)
-  (when observation
-    (list :arguments (trial-observation-arguments observation)
-          :status (trial-observation-status observation)
-          :reason (trial-observation-reason observation)
-          :case (trial-observation-case observation)
-          :signature (trial-observation-signature observation))))
-
-(defun expected-failure-p (observation signature)
-  ;; A return-spec failure can also mean the checker itself signalled.
-  ;; Accept only our explicit, complete signatures, including case and clause.
-  (and (eq :failed (trial-observation-status observation))
-       signature
-       (equal signature (trial-observation-signature observation))))
-
-(defun adjudicate (observation reference role implementation expected)
-  (let ((status (trial-observation-status observation))
-        (reason (trial-observation-reason observation)))
-    (cond
-      ((eq role :reference) :inconclusive)
-      ((and (eq reason :return-spec)
-            (not (every (lambda (error) (member (getf error :kind) '(:not-member :type-failed)))
-                        (getf (trial-observation-explanation observation) :errors))))
-       :inconclusive)
-      ((and (eq role :alternative)
-            (or (eq status :failed) (member reason '(:condition :condition-spec))))
-       :false-rejection)
-      ((and (eq status :error) (member reason '(:condition :condition-spec))) :investigate)
-      ((not (eq status :failed)) :inconclusive)
-      ((not (expected-failure-p observation expected)) :investigate)
-      (t
-       (let ((arguments (trial-observation-arguments observation)))
-         (cond
-           ((not (eq :passed (trial-observation-status (observe reference arguments))))
-            :inconclusive)
-           ((expected-failure-p (observe implementation arguments) expected) :detected)
-           (t :investigate)))))))
-
-(defun passing-verdict (role)
-  (if (eq role :mutant) :missed :accepted))
-
-(defun direct-row (inputs reference id role implementation expected)
-  (let ((first nil) (checked 0) (violations 0) (verdict nil))
-    (dolist (args inputs)
-      (let* ((observation (observe implementation args))
-             (status (trial-observation-status observation)))
-        (when (member status '(:passed :failed)) (incf checked))
-        (unless (eq status :passed)
-          (let ((match (expected-failure-p observation expected)))
-            ;; Retest the first witness. A different failure invalidates the
-            ;; clean comparison even if an earlier input detected the mutant.
-            (unless (and first match)
-              (setf first (evidence observation)
-                    verdict (adjudicate observation reference role implementation expected))
-              (unless (eq verdict :detected) (return)))
-            (incf violations)))))
-    (list :id id :role role :checked checked :violations violations :first first
-          :verdict (or verdict (if (plusp checked) (passing-verdict role) :inconclusive)))))
-
-(defun direct-rows (inputs candidates expected)
-  (let* ((reference (third (first candidates)))
-         (base (direct-row inputs reference :reference :reference reference expected)))
-    (cons base
-          (loop for (id role implementation) in (rest candidates)
-                collect (if (eq :accepted (getf base :verdict))
-                            (direct-row inputs reference id role implementation expected)
-                            (list :id id :role role :verdict :inconclusive
-                                  :problem :reference))))))
 
 (defun withdrawal-candidates ()
   (list (list :reference :reference #'-)
@@ -106,26 +22,35 @@
         (list :double :mutant (lambda (b a) (- b a a)))
         (list :extra :mutant (lambda (b a) (- b a 1)))))
 
+(defun implementations (candidates witness signature)
+  (loop for (id role fn) in candidates
+        collect (append (list :id id :role role :function fn)
+                        (when (eq role :mutant)
+                          (list :witness witness :expected signature)))))
+
+(defun fixed-table (name candidates inputs witness signature)
+  "Retain the full report and the examples' original flat access to the fixed column."
+  (let ((report (check-mutations name (implementations candidates witness signature)
+                                 :examples inputs :revision "function-mutations-v1")))
+    (setf (getf report :rows)
+          (loop for row in (getf report :rows)
+                collect (append row (getf row :fixed))))
+    report))
+
 (defun register-withdrawal (contract)
   (ecase contract
     (:nonnegative
-     (defspec-function probe
+     (defspec-function target
        (:args (b (range integer 0 100)) (a (range integer 0 100)))
        (:pre (<= a b)) (:returns integer)
        (:post ((:nonnegative) (>= result 0)))))
     (:exact
-     (defspec-function probe
+     (defspec-function target
        (:args (b (range integer 0 100)) (a (range integer 0 100)))
        (:pre (<= a b)) (:returns integer)
        (:post ((:balance) (= result (- b a))))))))
 
 (defparameter *first-post-signature* '(:return-value :postcondition (:post-form 0)))
-
-(defun contract-header (name)
-  (let ((data (function-spec-data 'probe)))
-    (list :contract name :definition-digest (getf data :definition-digest)
-          :definition-digest-complete (getf data :definition-digest-complete)
-          :conditions (getf data :condition-names))))
 
 (defun withdrawal-matrix ()
   "Check all 5,151 admissible withdrawals against both postconditions."
@@ -134,27 +59,26 @@
     (loop for name in '(:nonnegative :exact)
           for *registry* = (make-hash-table-registry)
           do (register-withdrawal name)
-          collect (append (contract-header name)
-                          (list :rows (direct-rows inputs (withdrawal-candidates)
-                                                   *first-post-signature*))))))
+          collect (fixed-table name (withdrawal-candidates) inputs '(100 40)
+                               *first-post-signature*))))
 
 (define-condition absent (error) ())
 
 (defun register-lookup (contract)
   (ecase contract
     (:returns-only
-     (defspec-function probe
+     (defspec-function target
        (:args (x (range integer 0 1)))
        (:cases (:missing (:when (zerop x)) (:returns (member nil)))
                (:present (:when (plusp x)) (:returns integer)))))
     (:either
-     (defspec-function probe
+     (defspec-function target
        (:args (x (range integer 0 1)))
        (:cases (:missing (:when (zerop x))
                          (:either (:returns (member nil)) (:signals (type absent))))
                (:present (:when (plusp x)) (:returns integer)))))
     (:broad
-     (defspec-function probe
+     (defspec-function target
        (:args (x (range integer 0 1)))
        (:cases (:missing (:when (zerop x))
                          (:either (:returns (member nil)) (:signals (type error))))
@@ -172,106 +96,36 @@
     (loop for name in '(:returns-only :either :broad)
           for *registry* = (make-hash-table-registry)
           do (register-lookup name)
-          collect (append (contract-header name)
-                          (list :rows (direct-rows '((1) (0)) candidates signature))))))
+          collect (fixed-table name candidates '((1) (0)) '(0) signature))))
 
 ;;; The common inputs are the complete, admitted, integer-only arguments of
 ;;; a passing reference run. A failing call can be followed by shrink calls.
 
 (defvar *script* nil)
 
-(defun run-once (implementation seed trials script)
-  (let* ((calls nil)
-         (*implementation* implementation)
-         (*script* script)
-         (*record-call* (lambda (args) (push args calls)))
-         (run (check-function 'probe :seed seed :trials trials))
-         (dim (find :checked-trials (getf (evidence-summary run) :dimensions)
-                    :key (lambda (item) (getf item :kind))))
-         (counts (getf dim :counts)))
-    (values (list :status (property-result-status run)
-                  :checked (when (eq :collected (getf dim :availability)) (getf dim :value))
-                  :rejected (getf counts :rejected) :calls (length calls)
-                  :original (evidence (property-result-failure-evidence run))
-                  :shrunk (evidence (property-result-shrunk-evidence run)))
-            (nreverse calls)
-            (property-result-failure-evidence run))))
-
-(defun usable-baseline-p (run inputs trials minimum)
-  (and (eq :passed (getf run :status))
-       (getf run :checked) (getf run :rejected)
-       (<= minimum (getf run :checked))
-       (= (length inputs) (getf run :checked))
-       (= trials (+ (length inputs) (getf run :rejected)))))
-
-(defun generated-verdict (run calls observation inputs reference role implementation)
-  (let ((checked (getf run :checked)) (status (getf run :status)))
-    (cond
-      ((or (null checked) (null (getf run :rejected))) :inconclusive)
-      ((eq status :passed)
-       (if (and (= checked (length inputs)) (equal calls inputs))
-           (passing-verdict role)
-           :investigate))
-      ((eq status :failed)
-       ;; The prefix assumption is checked, never applied to arbitrary subjects.
-       (if (and observation (plusp checked) (<= checked (length calls))
-                (<= checked (length inputs))
-                (equal (subseq calls 0 checked) (subseq inputs 0 checked))
-                (equal (trial-observation-arguments observation) (nth (1- checked) inputs)))
-           (adjudicate observation reference role implementation *first-post-signature*)
-           :investigate))
-      ((and (eq status :error) observation
-            (member (trial-observation-reason observation) '(:condition :condition-spec)))
-       (adjudicate observation reference role implementation *first-post-signature*))
-      (t :inconclusive))))
-
-(defun compare-implementation (candidate reference fixed inputs seed trials script)
-  (destructuring-bind (id role implementation) candidate
-    (let ((withheld '(:verdict :inconclusive :problem :reference)))
-      (list :id id :role role :fixed fixed
-            :common
-            (if inputs
-                (direct-row inputs reference id role implementation *first-post-signature*)
-                withheld)
-            :generated
-            (if inputs
-                (multiple-value-bind (run calls original)
-                    (run-once implementation seed trials script)
-                  (list* :verdict (generated-verdict run calls original inputs reference
-                                                     role implementation)
-                         run))
-                withheld)))))
-
 (defun compare-run (name candidates examples seed trials minimum
                     &optional (script nil scripted-p))
-  (let ((reference (third (first candidates)))
-        (fixed (direct-rows examples candidates *first-post-signature*)))
-    (multiple-value-bind (baseline calls)
-        (if (and scripted-p (null script))
-            (values (list :status :not-run :problem :missing-inputs) nil)
-            (run-once reference seed trials script))
-      (let ((inputs (when (and (usable-baseline-p baseline calls trials minimum)
-                               (or (null script) (equal calls script)))
-                      calls)))
-        (append (contract-header name)
-                (list :seed seed :trials trials :minimum-checked minimum
-                      :baseline baseline :inputs inputs
-                      :rows (loop for candidate in candidates for result in fixed
-                                  collect (compare-implementation candidate reference result
-                                                                  inputs seed trials script))))))))
+  ;; The scripted example runs one complete reference followed by one mutant.
+  ;; Give each the same prefix and validate the reference against the script.
+  (let ((*script* (append script script)))
+    (apply #'check-mutations name
+           (implementations candidates (first examples) *first-post-signature*)
+           :revision "function-mutations-v1" :examples examples
+           :seed seed :trials trials :minimum-checked minimum
+           (when scripted-p (list :expected-inputs script)))))
 
 (defun positive-runs (seed trials minimum)
   (let ((*registry* (make-hash-table-registry))
         (candidates (list (list :reference :reference #'identity)
                           (list :positive :mutant (lambda (x) (if (plusp x) (1+ x) x))))))
-    (defspec-function probe
+    (defspec-function target
       (:args (x (range integer -100 *))) (:returns integer)
       (:post ((:unchanged) (= result x))))
     (let* ((native (compare-run :native candidates '((1)) seed trials minimum))
            (inputs (getf native :inputs))
            (biased (loop for (x) in inputs collect (list (- (mod (abs x) 101))))))
       (defgenerator scripted-input () (pop *script*))
-      (defspec-function probe
+      (defspec-function target
         (:args (x (range integer -100 *))) (:args-generator scripted-input)
         (:returns integer) (:post ((:unchanged) (= result x))))
       (list native

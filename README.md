@@ -62,6 +62,8 @@ evidence to include their current assessment. [Exporting a catalog](docs/guides/
 | `cl-spec` | Semantic IR, registry, validation, structured explain, introspection, DSL | none |
 | `cl-spec/check-it` | generator compilation, property execution, shrinking | `check-it` |
 | `cl-spec/instrument` | runtime function instrumentation | none |
+| `cl-spec/mutation` | compare pure implementations under one function spec | none for fixed inputs |
+| `cl-spec/specs/mutation` | executable checks of mutation reports and clause identity | none |
 | `cl-spec/laws` | reusable Common Lisp law predicates | none |
 | `cl-spec/rove` | assertions using the shared contract verdict | `rove` |
 | `cl-spec/specs` | executable specifications of cl-spec's own APIs and semantic laws | none |
@@ -1644,8 +1646,9 @@ explain:
   generated from their docstrings
 - [Law requirements](docs/guides/law-requirements.md) for the public API,
   saved evidence and the payment examples
-- [Evaluating a function contract](eval/README.md#function-contract-mutants)
-  with hand-written mistakes, valid alternatives and common inputs
+- [Evaluating a function contract](docs/guides/mutation.md) with hand-written
+  mistakes and valid alternatives. The [worked comparisons](eval/README.md#function-contract-mutants)
+  separate fixed examples, common inputs and ordinary first-failure runs.
 - [`docs/guides/structured-data-walkthrough.md`](docs/guides/structured-data-walkthrough.md)
   — runnable structured-data integration walkthrough
 - [`docs/guides/function-spec-cases-walkthrough.md`](docs/guides/function-spec-cases-walkthrough.md)

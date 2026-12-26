@@ -49,13 +49,18 @@ jobs:
                   --eval '(cl-spec/ci/definitions-smoke:check-definitions)' \
                   --eval '(uiop:quit 0)'
 
-      - name: Assert the core system does not pull in check-it
+      - name: Check the core and direct mutation checks in a fresh Lisp
         env:
           CL_SOURCE_REGISTRY: "${{ github.workspace }}//:"
         run: |
           ros -L "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION" run --eval '(sb-ext:disable-debugger)' \
                   --eval '(ql:quickload :cl-spec :silent t)' \
-                  --eval '(uiop:quit (if (find-package "CHECK-IT") 1 0))'
+                  --eval '(assert (not (find-package "CL-SPEC/MUTATION")))' \
+                  --eval '(asdf:load-system "cl-spec/mutation")' \
+                  --eval '(assert (notany (function find-package)
+                                          (list "CHECK-IT" "CL-MCP"
+                                                "CL-SPEC/EVAL/FUNCTION-MUTATIONS")))' \
+                  --eval '(uiop:quit 0)'
 
       - name: Compile from a cold cache with warnings visible
         env:

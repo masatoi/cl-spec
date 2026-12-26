@@ -12,6 +12,7 @@
   (:import-from #:cl-spec/tests/law-requirements-test)
   (:import-from #:cl-spec/tests/markdown-catalog-test)
   (:import-from #:cl-spec/tests/rove-test)
+  (:import-from #:cl-spec/tests/mutation-test)
   (:import-from #:cl-spec/tests/coverage-test)
   (:import-from #:cl-spec/tests/coverage-direct-test)
   (:import-from #:cl-spec/tests/coverage-run-test)

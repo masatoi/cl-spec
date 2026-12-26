@@ -4949,6 +4949,13 @@ shrink候補生成の全過程、未実装の`describe-*`である。
 `docs/guides/self-specification-guide.md`に分離し、比較実験の実測結果はまだ無い。
 追加APIの仕様を実装する際は、このbundleへ契約またはPropertyを追加し、対象名一覧と検査を更新する。
 
+任意システム `cl-spec/mutation` の自己仕様は `cl-spec/specs/mutation` で明示的に登録する。
+`check-mutations` の固定例で、契約名・実装順・入力・リビジョンが報告に残ることを照合する。
+誤実装の失敗を元の引数で再検査し、同じ事後条件で期待する条項の位置だけを変えると
+判定が検出から要調査に変わることをPropertyで確認する。比較は純粋関数と不変のスカラー値に
+限定する。通常の検査結果、Evidence Policy v1、反例の形式には影響しない。
+[契約の評価手順](guides/mutation.md)を参照。
+
 ---
 
 # 69. 最初に検討すべき技術的論点
