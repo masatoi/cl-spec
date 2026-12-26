@@ -238,3 +238,15 @@ argument| (range integer 0 0))) (:returns integer))
       (cl-spec:defspec-function record-call (:args (other integer)) (:returns integer))
       (ok (equal line (cl-spec:format-check-summary call :policy policy)))
       (ok (= 2 (length *calls*))))))
+
+(deftest integer-summary-uses-decimal-counts-like-policy-findings
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function identity (:args (n (range integer 1 1))) (:returns integer))
+    (let* ((run (cl-spec:check-function 'identity :seed 0 :trials 16
+                  :options '(:coverage (:mode :observe))))
+           (policy '(:policy-version 1 :requirements ((:kind :min-checked-trials :count 20))))
+           (*print-base* 16)
+           (line (cl-spec:format-check-summary run :policy policy)))
+      (ok (search "checked 16 of 20" line))
+      (ok (search "N checked lower 16 upper 16 interior n/a" line))
+      (ok (search "N checked negative n/a zero n/a positive 16" line)))))

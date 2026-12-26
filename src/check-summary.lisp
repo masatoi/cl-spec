@@ -48,7 +48,7 @@
                     (when (eq :partial (getf coverage :collection))
                       (write-string " (partial)" stream))
                     (loop for (bucket count) in (getf checked :buckets)
-                          do (format stream " ~A ~A" (string-downcase bucket)
+                          do (format stream " ~A ~D" (string-downcase bucket)
                                      (if (member bucket (getf dimension :inapplicable-buckets))
                                          "n/a" count)))
                     (when (plusp (getf checked :unknown-trials))
