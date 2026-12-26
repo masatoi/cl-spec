@@ -27,6 +27,8 @@
 ### Upgrading from 1.3.0
 
 - Coverage schema version 1 now supports both `:plist-v1` and `:arguments-v2`.
+  If a required positional argument has an inline integer range, the same
+  `:observe` call can now report `:arguments-v2` and extra dimensions.
   Read `:provider-version` and `:dimensions` from the saved schema. A missing
   dimension means the report has no measurement for it. The `:exercise` plan
   still uses `:plist-v1`. Evidence policy v1 and both saved counterexample
