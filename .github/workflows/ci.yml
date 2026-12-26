@@ -49,10 +49,13 @@ jobs:
           if [ "$CL_SPEC_CI_SBCL_VERSION" != 2.5.0 ]; then
             ros install "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION"
           fi
+          # Newer Roswell builds of SBCL append a suffix to the version.
           ros -L "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION" run \
               --eval '(sb-ext:disable-debugger)' \
-              --eval '(assert (string= (lisp-implementation-version)
-                                        (uiop:getenv "CL_SPEC_CI_SBCL_VERSION")))' \
+              --eval '(let ((version (uiop:getenv "CL_SPEC_CI_SBCL_VERSION")))
+                        (assert (member (lisp-implementation-version)
+                                        (list version (format nil "~A.roswell" version))
+                                        :test (function string=))))' \
               --eval '(uiop:quit 0)'
 
       - name: Load contract definitions before the checker
