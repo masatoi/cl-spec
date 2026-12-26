@@ -15,6 +15,7 @@
   ;; they are not dead names.
   (:import-from #:cl-spec/src/instrument
                 #:instrumentation-status)
+  (:import-from #:cl-spec/mutation #:check-mutations)
   (:import-from #:cl-spec/rove #:deftest-contract)
   (:import-from #:cl-spec/specs
                 #:register-specifications)
@@ -40,6 +41,8 @@
      "Semantic IR, validation, structured explain, introspection, registry and the DSL.")
     ("cl-spec/instrument" "CL-SPEC/INSTRUMENT" "cl-spec/instrument"
      "Runtime instrumentation that checks registered contracts at call sites.")
+    ("cl-spec/mutation" "CL-SPEC/MUTATION" "cl-spec/mutation"
+     "Compare hand-written implementations of a pure function under one contract.")
     ("cl-spec/rove" "CL-SPEC/ROVE" "cl-spec/rove"
      "Optional Rove tests backed by the contract suite verdict.")
     ("cl-spec/specs" "CL-SPEC/SPECS" "cl-spec/specs"
@@ -66,7 +69,7 @@ Each plist has :TITLE, :PACKAGE, :SYSTEM and :DESCRIPTION."
 
 (defun public-systems-loaded-p ()
   "Return true when every system whose API this bundle documents is loaded."
-  (every #'fboundp '(deftest-contract instrumentation-status
+  (every #'fboundp '(deftest-contract instrumentation-status check-mutations
                      register-specifications
                      install-check-it-backend)))
 

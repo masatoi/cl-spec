@@ -36,4 +36,5 @@
 (deftest reference-index-distinguishes-package-from-system
   (let ((index (cdar (api-doc-files))))
     (ok (search "| `cl-spec/src/backends/check-it` | `cl-spec/check-it` |" index))
+    (ok (search "| `cl-spec/mutation` | `cl-spec/mutation` |" index))
     (ok (search "../compatibility.md" index))))

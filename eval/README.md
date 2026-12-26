@@ -156,7 +156,9 @@ The eight rows identify the declared detector and observed status. See the
 
 Use these opt-in examples to decide whether to strengthen a postcondition,
 change the input distribution or admit another valid outcome. They use the
-public checker API, a private registry and a dynamically bound implementation.
+[optional mutation evaluator](../docs/guides/mutation.md), a private registry
+and a dynamically bound implementation. The example revision is
+`function-mutations-v1`. Also record the checkout commit for reproducibility.
 Loading them runs no experiment and replaces no application function.
 
 ```lisp

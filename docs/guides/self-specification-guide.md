@@ -353,6 +353,23 @@ does not say the whole domain was verified. The small-domain oracle in
 `stringp`, `eql` and `member` so that `validp` and `validate` are not their own
 authority.
 
+### Optional mutation checks
+
+Load `cl-spec/specs/mutation` explicitly to check the optional
+[mutation evaluator](mutation.md). Registration creates a comparison contract
+and a law that varies the expected clause while keeping the candidate fixed.
+The evaluation target lives in its own registry.
+
+```lisp
+(asdf:load-system "cl-spec/check-it")
+(asdf:load-system "cl-spec/specs/mutation")
+(let* ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+       (law (cl-spec/specs/mutation:register-mutation-specifications)))
+  (list (cl-spec:property-result-status
+         (cl-spec:check-function 'cl-spec/mutation:check-mutations :seed 42 :trials 10))
+        (cl-spec:property-result-status (cl-spec:run-property law :seed 42))))
+```
+
 ## 9. Fault detection and repair comparison
 
 `eval/run-detection.sh` applies one limited fault at a time to a throwaway

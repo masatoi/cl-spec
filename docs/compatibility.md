@@ -138,6 +138,12 @@ and `format-check-summary` may change. [Core API reference](api/cl-spec.md)
 
 ## Optional systems
 
+- `cl-spec/mutation` supports `check-mutations` and the dedicated function
+  `target`. The evaluator compares pure implementations with scalar arguments
+  and results. Its version 1 `:mutation-report` is independent of the execution
+  verdict, evidence policies and counterexample formats. Its comparisons use
+  exact clause signatures. See the [guide](guides/mutation.md) and
+  [API reference](api/cl-spec-mutation.md).
 - `cl-spec/rove` supports `deftest-contract` for Rove suites.
   [Rove API reference](api/cl-spec-rove.md)
 - `cl-spec/instrument` supports `instrument-function`, `uninstrument-function`,

@@ -4,6 +4,7 @@
   (:use #:cl)
   (:import-from #:rove #:deftest #:ok)
   (:import-from #:cl-spec/main)
+  (:import-from #:cl-spec/mutation #:target #:check-mutations)
   (:import-from #:cl-spec/eval/function-mutations
                 #:withdrawal-matrix #:generated-comparisons #:outcome-matrix
                 #:summarize-comparisons))
@@ -49,12 +50,19 @@
 (defun positive-value-p (value)
   (plusp value))
 
+(defun fixed-check (inputs reference implementation signature)
+  (let* ((candidates (list (list :id :base :role :reference :function reference)
+                           (list :id :changed :role :mutant :function implementation
+                                 :witness (first inputs) :expected signature)))
+         (report (check-mutations :probe candidates :examples inputs :revision "test")))
+    (getf (row report :changed) :fixed)))
+
 (deftest a-checker-error-cannot-kill-a-mutant
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
-    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+    (cl-spec:defspec-function target
       (:args (x (range integer 0 10))) (:returns (satisfies positive-value-p)))
-    (let ((row (cl-spec/eval/function-mutations::direct-row
-                '((4)) #'1+ :bad :mutant (constantly :not-numeric)
+    (let ((row (fixed-check
+                '((4)) #'1+ (constantly :not-numeric)
                 '(:return-value :return-spec ((:kind :predicate-failed))))))
       (ok (eq :failed (getf (getf row :first) :status)))
       (ok (eq :inconclusive (getf row :verdict)))
@@ -64,11 +72,10 @@
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
         (expected '(:return-value :postcondition (:post-form 0)))
         (calls 0))
-    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+    (cl-spec:defspec-function target
       (:args (x (range integer 0 5))) (:returns integer) (:post (= x result)))
     (flet ((decision (reference candidate)
-             (getf (cl-spec/eval/function-mutations::direct-row
-                    '((3)) reference :bad :mutant candidate expected)
+             (getf (fixed-check '((3)) reference candidate expected)
                    :verdict)))
       (ok (eq :inconclusive (decision #'1+ #'1+)))
       (ok (eq :investigate
@@ -124,7 +131,7 @@
 
 (deftest shrinkage-never-selects-the-clause-to-credit
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
-    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+    (cl-spec:defspec-function target
       (:args (x (range integer 0 10))) (:returns integer) (:post (= result x)))
     (let* ((candidate (lambda (x) (if (zerop x) :bad (1+ x))))
            (report (cl-spec/eval/function-mutations::compare-run
@@ -176,7 +183,7 @@
 
 (deftest a-signalling-alternative-is-rejected-consistently
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
-    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+    (cl-spec:defspec-function target
       (:args (x (range integer 3 3))) (:returns integer) (:post (= result x)))
     (let* ((signal-fn (lambda (x) (declare (ignore x)) (error "Absent")))
            (report (cl-spec/eval/function-mutations::compare-run
@@ -196,32 +203,26 @@
 
 (deftest a-different-later-failure-invalidates-the-comparison
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
-    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+    (cl-spec:defspec-function target
       (:args (x (range integer 0 10))) (:returns integer) (:post (= result x)))
-    (let ((result (cl-spec/eval/function-mutations::direct-row
-                   '((1) (2)) #'identity :changed :mutant
+    (let ((result (fixed-check
+                   '((1) (2)) #'identity
                    (lambda (x) (if (= x 1) 2 :bad))
                    '(:return-value :postcondition (:post-form 0)))))
       (ok (eq :investigate (getf result :verdict)))
       (ok (eq :return-spec (getf (getf result :first) :reason))))))
 
 (deftest a-generated-verdict-requires-the-calls-and-witness-to-match
-  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
-        (inputs '((1) (2) (3))))
-    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
-      (:args (x (range integer 0 10))) (:returns integer) (:post (= result x)))
-    (flet ((verdict (calls witness)
-             (cl-spec/eval/function-mutations::generated-verdict
-              '(:status :failed :checked 2 :rejected 0) calls
-              (cl-spec/eval/function-mutations::observe #'1+ witness)
-              inputs #'identity :mutant #'1+)))
-      (ok (eq :detected (verdict '((1) (2) (0)) '(2))))
-      (ok (eq :investigate (verdict '((9) (2)) '(2))))
-      (ok (eq :investigate (verdict '((1) (2)) '(3)))))
-    (ok (eq :investigate
-            (cl-spec/eval/function-mutations::generated-verdict
-             '(:status :passed :checked 3 :rejected 0) '((1) (9) (3))
-             nil inputs #'identity :mutant #'identity)))))
+  (let ((inputs '((1) (2) (3))))
+    (flet ((matches (calls witness)
+             (cl-spec/src/mutation-evidence:matching-calls-p
+              (list :status :failed :checked 2 :rejected 0 :original (list :arguments witness))
+              calls inputs)))
+      (ok (matches '((1) (2) (0)) '(2)))
+      (ok (not (matches '((9) (2)) '(2))))
+      (ok (not (matches '((1) (2)) '(3)))))
+    (ok (not (cl-spec/src/mutation-evidence:matching-calls-p
+              '(:status :passed :checked 3 :rejected 0) '((1) (9) (3)) inputs)))))
 
 (deftest inconsistent-verdicts-or-witnesses-withhold-rates
   (dolist (common '((:verdict :investigate :first (:arguments (1)))
