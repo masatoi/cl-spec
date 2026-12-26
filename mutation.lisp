@@ -11,11 +11,12 @@
   (:import-from #:cl-spec/src/utils/arguments #:check-keyword-arguments)
   (:import-from #:cl-spec/src/function-spec-definition #:state-observing-contract-p)
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
-  (:import-from #:cl-spec/src/execution #:snapshot-value #:same-value-p)
+  (:import-from #:cl-spec/src/execution #:snapshot-value)
   (:import-from #:cl-spec/src/definition-validation
                 #:finite-definition-form-p #:definition-keyword-plist-p)
   (:import-from #:cl-spec/src/mutation-evidence
-                #:scalar-p #:evidence #:witness-data #:passing-verdict #:failure-verdict
+                #:scalar-p #:signature-equal-p #:evidence #:witness-data
+                #:passing-verdict #:failure-verdict
                 #:baseline-problem #:matching-calls-p #:verdict-counts)
   (:export #:target #:check-mutations))
 
@@ -128,7 +129,7 @@ binds the implementation for each check without changing a global definition."
           ;; Retest the first matching witness. Preserve it separately if a later
           ;; call hits a different clause or the checker itself fails.
           (unless (and first (eq :failed status) (not (getf observation :problem))
-                       (same-value-p expected (getf observation :signature)))
+                       (signature-equal-p expected (getf observation :signature)))
             (setf prior (when first (list :first first :recheck (getf decision :recheck)))
                   first observation
                   decision (failure-verdict observation role expected recheck))

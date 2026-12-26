@@ -297,7 +297,8 @@
            (report (check-mutations :wrapped entries :revision "nested" :examples '((1))
                                     :seed 1 :trials 3)))
       (dolist (mode '(:fixed :common :generated))
-        (ok (eq :inconclusive (verdict report :invalid mode)))))
+        (ok (eq :inconclusive (verdict report :invalid mode)))
+        (ok (eq :checker-error (getf (column report :invalid mode) :problem)))))
     (cl-spec:defspec-function target
       (:args (x (range integer 1 1)))
       (:cases (:actual (:when (plusp x)) (:returns integer) (:post (= result x)))))
@@ -338,3 +339,55 @@
                                     :examples '((1)) :seed 42 :trials 5)))
       (dolist (mode '(:fixed :common :generated))
         (ok (eq :detected (verdict report :none mode)))))))
+
+(deftest fixed-value-count-errors-are-ordinary-violations
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 1))) (:returns (values integer integer)))
+    (flet ((signature (kind)
+             ;; COMPILE-FILE can also share identical constant list structure.
+             (let ((cell (list :type 'integer)))
+               (list :return-values :return-spec
+                     (list (list :kind kind :expected (list :values cell cell)
+                                 :expected-length 2))))))
+      (let* ((entries (list (reference (lambda (x) (values x x)))
+                            (mutant :short #'identity '(1) (signature :missing-values))
+                            (mutant :long (lambda (x) (values x x x)) '(1)
+                                    (signature :extra-values))))
+             (report (check-mutations :arity entries :revision "values"
+                                      :examples '((1)) :seed 42 :trials 10)))
+        (dolist (mode '(:fixed :common :generated))
+          (ok (eq :detected (verdict report :short mode)))
+          (ok (eq :detected (verdict report :long mode))))))))
+
+(deftest unclassified-diagnostics-do-not-imply-a-checker-error
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 1))) (:returns (or (member 1) (member 2))))
+    (let* ((entries (list (reference #'identity) (mutant :three (constantly 3) '(1) (post 0))))
+           (report (check-mutations :or entries :revision "plain-or"
+                                    :examples '((1)) :seed 42 :trials 10)))
+      (dolist (mode '(:fixed :common :generated))
+        (ok (eq :inconclusive (verdict report :three mode)))
+        (ok (eq :unsupported-diagnostic (getf (column report :three mode) :problem)))))))
+
+(deftest simple-negation-and-condition-type-mismatches-are-classified
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 1))) (:returns (not (member 2))))
+    (let* ((expected '(:return-value :return-spec
+                       ((:kind :negation-failed :expected (:not (:member 2))))))
+           (entries (list (reference #'identity) (mutant :two #'1+ '(1) expected)))
+           (report (check-mutations :not entries :revision "not"
+                                    :examples '((1)) :seed 42 :trials 10)))
+      (dolist (mode '(:fixed :common :generated))
+        (ok (eq :detected (verdict report :two mode)))))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 1 1))) (:signals (instance-of simple-error)))
+    (let* ((base (lambda (x) (error "Invalid number ~A" x)))
+           (bad (lambda (x) (error 'type-error :datum x :expected-type 'keyword)))
+           (entries (list (reference base) (mutant :other bad '(1) '(:missing-condition))))
+           (report (check-mutations :wrong-error entries :revision "signal"
+                                    :examples '((1)) :seed 42 :trials 10)))
+      (dolist (mode '(:fixed :common :generated))
+        (ok (eq :investigate (verdict report :other mode)))))))

@@ -137,9 +137,11 @@ and returned values must be numbers, symbols or characters. No fixtures or
 state observations are accepted. The evaluator executes trusted code in the
 current process. It does not isolate side effects or enforce a wall-clock limit.
 
-Only simple return and condition mismatches can be classified automatically.
-Nested or unfamiliar diagnostics may contain checker failures and are treated
-conservatively. Unexpected target signals do not earn detection credit.
+Simple return and condition mismatches include fixed multiple-value count
+violations. A predicate or reader error gives `:checker-error`. Nested or
+unfamiliar diagnostics that the evaluator cannot classify give
+`:unsupported-diagnostic`. Both leave the comparison inconclusive.
+Unexpected target signals do not earn detection credit.
 The evaluator does not infer equivalence, generate mutants or change the
 ordinary result, [evidence policy](evidence-sufficiency.md) or saved
 counterexample protocol.

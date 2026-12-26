@@ -8,7 +8,8 @@
                 #:trial-observation-case #:trial-observation-reason
                 #:trial-observation-outcome #:trial-observation-explanation)
   (:import-from #:cl-spec/src/execution #:same-value-p)
-  (:export #:scalar-p #:evidence #:witness-data #:passing-verdict #:failure-verdict
+  (:export #:scalar-p #:signature-equal-p #:evidence #:witness-data
+           #:passing-verdict #:failure-verdict
            #:baseline-problem #:matching-calls-p #:verdict-counts))
 
 (in-package #:cl-spec/src/mutation-evidence)
@@ -17,16 +18,28 @@
   "Recognize immutable values compared with EQL in mutation evaluations."
   (typep value '(or number symbol character)))
 
-(defun simple-mismatch-p (observation)
-  "Allow only flat, known value mismatches. Nested diagnostics may hide callback errors."
-  (let ((errors (getf (trial-observation-explanation observation) :errors)))
-    (and errors
-         (every (lambda (entry)
-                  (and (member (getf entry :kind)
-                               '(:not-member :type-failed :predicate-failed :out-of-range))
-                       (not (or (getf entry :errors) (getf entry :branches)
-                                (getf entry :conjuncts)))))
-                errors))))
+(defun signature-equal-p (left right)
+  "Ignore cons sharing introduced by compilation and compare copied arrays by value."
+  (tree-equal left right
+              :test (lambda (a b)
+                      (or (eql a b) (and (arrayp a) (arrayp b) (same-value-p a b))))))
+
+(defun diagnostic-problem (observation)
+  "Separate checker errors from unclassified shapes. Allow only flat, known mismatches."
+  (labels ((callback-error-p (entry)
+             (or (member (getf entry :kind) '(:predicate-errored :reader-errored))
+                 (loop for key in '(:errors :branches :conjuncts)
+                       thereis (some #'callback-error-p (getf entry key)))))
+           (simple-p (entry)
+             (and (member (getf entry :kind)
+                          '(:not-member :type-failed :predicate-failed :out-of-range
+                            :missing-values :extra-values :not-an-instance :negation-failed))
+                  (not (or (getf entry :errors) (getf entry :branches)
+                           (getf entry :conjuncts))))))
+    (let ((errors (getf (trial-observation-explanation observation) :errors)))
+      (cond ((some #'callback-error-p errors) :checker-error)
+            ((and errors (every #'simple-p errors)) nil)
+            (t :unsupported-diagnostic)))))
 
 (defun scalar-outcome (outcome)
   "Retain returned scalar values or the type of a signal, dropping rendered messages."
@@ -46,10 +59,9 @@
                ((or (trial-observation-arguments-mutated-p observation)
                     (not (every #'scalar-p args)))
                 :unsupported-input)
-               ((and (member reason '(:condition-spec :return-spec))
-                     (not (simple-mismatch-p observation)))
-                :checker-error)
-               ((not outcome) :unavailable-outcome))))
+               ((not outcome) :unavailable-outcome)
+               ((member reason '(:condition-spec :return-spec))
+                (diagnostic-problem observation)))))
       (list :arguments args :status (trial-observation-status observation)
             :reason reason :case (trial-observation-case observation)
             :signature (trial-observation-signature observation)
@@ -84,7 +96,8 @@
       ((and (eq status :error) (member reason '(:condition :condition-spec)))
        '(:verdict :investigate :problem :unexpected-condition))
       ((not (eq status :failed)) '(:verdict :inconclusive :problem :unchecked))
-      ((not (same-value-p expected signature)) '(:verdict :investigate :problem :unexpected-clause))
+      ((not (signature-equal-p expected signature))
+       '(:verdict :investigate :problem :unexpected-clause))
       (t
        (multiple-value-bind (ref retry) (funcall recheck (getf observation :arguments))
          (append
@@ -93,7 +106,7 @@
              '(:verdict :inconclusive :problem :reference))
             ((getf retry :problem) (list :verdict :inconclusive :problem (getf retry :problem)))
             ((and (eq :failed (getf retry :status))
-                  (same-value-p signature (getf retry :signature))
+                  (signature-equal-p signature (getf retry :signature))
                   (eq reason (getf retry :reason))
                   (eq (getf observation :case) (getf retry :case)))
              '(:verdict :detected))
