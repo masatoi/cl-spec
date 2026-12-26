@@ -173,3 +173,65 @@
                      (:seeds (-1))))
     (ok (handler-case (progn (apply #'generated-comparisons options) nil)
           (type-error () t)))))
+
+(deftest a-signalling-alternative-is-rejected-consistently
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+      (:args (x (range integer 3 3))) (:returns integer) (:post (= result x)))
+    (let* ((signal-fn (lambda (x) (declare (ignore x)) (error "Absent")))
+           (report (cl-spec/eval/function-mutations::compare-run
+                    :lookup (list (list :reference :reference #'identity)
+                                  (list :allowed :alternative signal-fn)
+                                  (list :unrelated :mutant signal-fn))
+                    '((3)) 0 2 1)))
+      (dolist (key '(:fixed :common :generated))
+        (ok (eq :false-rejection (getf (getf (row report :allowed) key) :verdict)))
+        (ok (eq :investigate (getf (getf (row report :unrelated) key) :verdict)))))))
+
+(deftest a-summary-requires-a-matching-contract-and-mutant
+  (let ((reports (generated-comparisons :seeds '(1) :trials 3)))
+    (dolist (key '((:misspelled :extra) (:exact :misspelled) (:exact :alternative)))
+      (ok (handler-case (progn (apply #'summarize-comparisons reports key) nil)
+            (error () t))))))
+
+(deftest a-different-later-failure-invalidates-the-comparison
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+      (:args (x (range integer 0 10))) (:returns integer) (:post (= result x)))
+    (let ((result (cl-spec/eval/function-mutations::direct-row
+                   '((1) (2)) #'identity :changed :mutant
+                   (lambda (x) (if (= x 1) 2 :bad))
+                   '(:return-value :postcondition (:post-form 0)))))
+      (ok (eq :investigate (getf result :verdict)))
+      (ok (eq :return-spec (getf (getf result :first) :reason))))))
+
+(deftest a-generated-verdict-requires-the-calls-and-witness-to-match
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (inputs '((1) (2) (3))))
+    (cl-spec:defspec-function cl-spec/eval/function-mutations::probe
+      (:args (x (range integer 0 10))) (:returns integer) (:post (= result x)))
+    (flet ((verdict (calls witness)
+             (cl-spec/eval/function-mutations::generated-verdict
+              '(:status :failed :checked 2 :rejected 0) calls
+              (cl-spec/eval/function-mutations::observe #'1+ witness)
+              inputs #'identity :mutant #'1+)))
+      (ok (eq :detected (verdict '((1) (2) (0)) '(2))))
+      (ok (eq :investigate (verdict '((9) (2)) '(2))))
+      (ok (eq :investigate (verdict '((1) (2)) '(3)))))
+    (ok (eq :investigate
+            (cl-spec/eval/function-mutations::generated-verdict
+             '(:status :passed :checked 3 :rejected 0) '((1) (9) (3))
+             nil inputs #'identity :mutant #'identity)))))
+
+(deftest inconsistent-verdicts-or-witnesses-withhold-rates
+  (dolist (common '((:verdict :investigate :first (:arguments (1)))
+                    (:verdict :detected :first (:arguments (2)))))
+    (let* ((row (list :id :add :role :mutant
+                      :common (append common '(:checked 3 :violations 2))
+                      :generated '(:verdict :detected :original (:arguments (1)) :checked 1)))
+           (report (list :contract :exact :seed 1 :trials 3 :rows (list row)))
+           (summary (summarize-comparisons (list report) :exact :add :assume-iid t)))
+      (ok (equal '(1) (getf summary :investigate-seeds)))
+      (ok (null (getf summary :detected-seeds)))
+      (ok (null (getf summary :per-200-checked)))
+      (ok (null (getf summary :first-stop-estimate))))))

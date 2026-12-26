@@ -222,7 +222,7 @@
            :investigate))
       ((and (eq status :error) observation
             (member (trial-observation-reason observation) '(:condition :condition-spec)))
-       :investigate)
+       (adjudicate observation reference role implementation *first-post-signature*))
       (t :inconclusive))))
 
 (defun compare-implementation (candidate reference fixed inputs seed trials script)
@@ -327,6 +327,8 @@ requests the first-stop estimate for ordinary independent draws only."
              (incf checked (getf run :checked))
              (incf common-checked (getf common :checked))
              (incf violations (getf common :violations)))))))
+    (unless (or hits misses unknown investigate)
+      (error "No reports for contract ~S" contract))
     (let ((complete (and (null unknown) (null investigate) (plusp checked))))
       (list :contract contract :id id :detected-seeds (reverse hits) :missed-seeds (reverse misses)
             :inconclusive-seeds (reverse unknown) :investigate-seeds (reverse investigate)

@@ -237,6 +237,8 @@ Only when independent, identically distributed draws are justified, pass
 first failure or run limit. The estimate is unavailable for scripts.
 Rates are withheld for inconclusive or inconsistent comparisons. No rate
 changes a check result or evidence policy.
+An unknown contract or mutant ID signals an error. Check the requested
+identifiers before interpreting a missing rate as insufficient evidence.
 
 Run the evaluator's regression tests separately, as CI does.
 
