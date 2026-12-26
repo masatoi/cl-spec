@@ -27,7 +27,6 @@ jobs:
         env:
           # Roswell's current dump code needs newer SBCL internals.
           LISP: sbcl-bin/2.5.0
-          ROSWELL_QUICKLISP_DIST_URI: "http://beta.quicklisp.org/dist/quicklisp/${{ env.CL_SPEC_CI_QUICKLISP_DIST }}/distinfo.txt"
         run: |
           curl -L https://raw.githubusercontent.com/roswell/roswell/master/scripts/install-for-ci.sh | sh
           echo "$HOME/.roswell/bin" >> "$GITHUB_PATH"
@@ -35,7 +34,15 @@ jobs:
       - name: Install dependencies
         run: |
           ros --version
-          ros run --eval '(assert (string= (ql:dist-version "quicklisp")
+          # Roswell installs the latest dist before it reads its own dist setting.
+          ros run --eval '(sb-ext:disable-debugger)' \
+                  --eval '(ql-dist:install-dist
+                           (format nil "http://beta.quicklisp.org/dist/quicklisp/~A/distinfo.txt"
+                                   (uiop:getenv "CL_SPEC_CI_QUICKLISP_DIST"))
+                           :prompt nil :replace t)' \
+                  --eval '(uiop:quit 0)'
+          ros run --eval '(sb-ext:disable-debugger)' \
+                  --eval '(assert (string= (ql:dist-version "quicklisp")
                                            (uiop:getenv "CL_SPEC_CI_QUICKLISP_DIST")))' \
                   --eval '(uiop:quit 0)'
           ros install rove
@@ -43,6 +50,7 @@ jobs:
             ros install "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION"
           fi
           ros -L "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION" run \
+              --eval '(sb-ext:disable-debugger)' \
               --eval '(assert (string= (lisp-implementation-version)
                                         (uiop:getenv "CL_SPEC_CI_SBCL_VERSION")))' \
               --eval '(uiop:quit 0)'
