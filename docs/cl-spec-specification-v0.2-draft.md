@@ -59,7 +59,7 @@
 
 ## 0.2 実装状況表
 
-この表は1.3.0の実装状況を示す。公開版ごとの差分は[変更履歴](../CHANGELOG.md)を参照する。
+この表は1.4.0の実装状況を示す。公開版ごとの差分は[変更履歴](../CHANGELOG.md)を参照する。
 2026-09-13（main `502a6f2`）に作り、その後に入った機能の行を足している。
 各機能の正確な意味は、表が指す節と§73.5以降のimplementation addendumを参照する。
 直近の現状整理と残課題の優先順位は§73.5を参照する。
@@ -85,7 +85,7 @@
 | Fixture | 実装済み（`:isolation :fresh` / `:around`） | `defspec-function`の`:fixture`と`check-fixture`。recipeを生成・縮小し、試行ごとにsetup／cleanupで新しい状態を作る。fixtureを持つ契約は縮小され、結果と反例artifactはschema version 2になる。呼び出し側のラッパーでトランザクションを適用できる（§73.5） |
 | 反例artifactと直接再検査 | 実装済み | `make-counterexample-artifact`、`serialize-counterexample-artifact`／`deserialize-counterexample-artifact`（reader を使わない有界codec）、`recheck-counterexample`。再生成によるreplayとは別の操作（§57、§73.5 addendum: counterexample artifacts） |
 | 検証の十分性評価 | 実装済み | `evidence-summary`、`assess-evidence`。`:passed`と、方針を満たした`:satisfied`を区別する（Evidence sufficiency addendum） |
-| Coverage | 実装済み（宣言から導ける範囲） | `coverage-schema`、`coverage-data`、実行関数の`:coverage`オプション。計測していない次元は未測定と明示する（`docs/superpowers/specs/2026-09-27-coverage-protocol-design.md`） |
+| Coverage | 実装済み（宣言から導ける範囲） | `coverage-schema`、`coverage-data`。plistのフィールドは両モードで計測する。`:observe`では必須位置引数に直接宣言した`(range integer ...)`の境界と符号も計測する。`:exercise`の生成計画はplistに限る。計測していない次元は未測定として扱う（[入力カバレッジ](guides/coverage.md)） |
 | 法則と要求 | 実装済み | `deflaw`、`deflaw-set`、`defrequirements`で宣言し、`check-requirements`で要求と検証結果を照合する。[ガイド](guides/law-requirements.md) |
 | 人間向けdescribeビュー | 実装済み（テキスト） | `describe-spec`、`describe-property`、`describe-function`、`describe-requirements`。構造化データの投影で、検査を実行しない。 |
 | Markdown仕様カタログ | 実装済み | `export-specification`で登録済みの宣言と参照関係を出力する。保存済みの結果や要求の検証記録を付加できる。[ガイド](guides/law-requirements.md#export-a-markdown-catalog) |
@@ -95,7 +95,8 @@
 | timeout | threaded SBCLとcheck-itで実装済み | 生成run、trial、fixture cleanupの時間制限（§48） |
 | trust強制 | 要件（現状は未保証） | §40、§45、§60、§72。メタデータだけで強制されない |
 | 状態機械Property | 実装済み（逐次実行、メモリ内の新しい状態） | `defstate-machine`、`run-property`、`check-state-machine`。コマンド列の生成・縮小・直接再現（§41） |
-| mutation・Coalton | 将来構想 | §43、§53〜55 |
+| 関数契約による誤実装の検出 | 実装済み（純粋関数） | 任意システム`cl-spec/mutation`で利用者が用意した実装を同じ契約で比較する（§43） |
+| 外部mutation engineとの連携・Coalton | 将来構想 | §43、§53〜55 |
 
 現在のstubは `not-implemented` を通知する。LLMはこれを対象関数の契約違反や、
 Propertyの反例として扱ってはならない。
@@ -3733,29 +3734,22 @@ LLM生成コードやML/数値処理にも適用しやすいため、将来 `:me
 
 # 43. Mutation testingとの連携
 
-> **位置付け:** 将来構想。外部mutation engineとの連携。
+> **一部実装** 1.4.0から手書きの誤実装を比較できる。外部mutation engineとの連携は将来構想である。
 
-本フレームワーク自体ではmutation engineを実装しない。
+任意システム`cl-spec/mutation`で、決定的な純粋関数を同じ関数契約で比較できる。
+引数と返り値は数値・シンボル・文字に限る。専用のregistryで`cl-spec/mutation:target`に
+契約を宣言し、`cl-spec/mutation:check-mutations`に基準実装と比較対象を渡す。
+正しい別実装を拒む契約と、既知の誤実装を見逃す契約の両方を調べられる。
 
-ただしproperty suiteの品質評価として、
+固定例（`:fixed`）だけなら生成backendは不要である。seedと試行回数を指定すると、
+基準実装で採用された共通入力の検査（`:common`）と、最初の失敗で止まる通常の生成検査
+（`:generated`）も別々に報告する。誤実装を検出したと判定するには、元の失敗入力で
+基準実装が通り、指定した条項の違反が誤実装で再現する必要がある。検査に通った
+誤実装を見逃しと判定するには、指定した固定例で基準実装との差を確認する必要がある。
 
-```text
-mutation score
-
-```
-
-を利用可能にする設計を考慮する。
-
-LLMがpropertyを自動生成した場合、
-
-```text
-弱すぎるproperty
-
-```
-
-になる危険がある。
-
-mutation testingはこの検出に有効。
+誤実装の自動生成や同値性の推論は行わない。外部のmutation engineと連携して
+property suite全体のmutation scoreを算出する仕組みは未実装である。
+[契約の評価手順](guides/mutation.md)と[比較実験](../eval/README.md#function-contract-mutants)を参照。
 
 ---
 

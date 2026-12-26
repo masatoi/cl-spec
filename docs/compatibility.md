@@ -138,8 +138,8 @@ and `format-check-summary` may change. [Core API reference](api/cl-spec.md)
 
 ## Optional systems
 
-- `cl-spec/mutation` supports `check-mutations` and the dedicated function
-  `target`. The evaluator compares pure implementations with scalar arguments
+- The optional `cl-spec/mutation` system, added in 1.4.0, supports `check-mutations`
+  and its dispatcher `target`. It compares pure implementations with scalar arguments
   and results. Its version 1 `:mutation-report` is independent of the execution
   verdict, evidence policies and counterexample formats. Its comparisons use
   exact clause signatures. See the [guide](guides/mutation.md) and
@@ -199,12 +199,12 @@ collection (`:unknown`) from a collection that was never attempted
 including a collected `NIL`. [Evidence sufficiency](guides/evidence-sufficiency.md)
 [Input coverage](guides/coverage.md)
 
-Coverage schema version 1 supports both `:plist-v1` and `:arguments-v2`.
-Consult the saved schema for the actual provider, dimensions and inapplicable
-buckets. The second provider adds observed integer argument boundaries and
-signs. A missing dimension in an earlier report carries no measurement.
-The exercise plan stays on `:plist-v1`. Neither provider changes policy v1 or
-the counterexample format.
+Release 1.4.0 adds `:arguments-v2` alongside `:plist-v1` in coverage schema
+version 1. The new provider adds observed integer argument boundaries and
+signs. Read `:provider-version`, `:dimensions` and the inapplicable buckets
+from the report's saved schema. A missing dimension carries no measurement.
+Both modes still observe plist fields. The `:exercise` plan stays on `:plist-v1`.
+Evidence policy v1 and both saved counterexample formats remain unchanged.
 
 ## Saved counterexamples and replay
 

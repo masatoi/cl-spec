@@ -81,7 +81,8 @@ ASDF dependencies and registration functions. Declaration bodies use the shared
 `cl-spec/specs` namespace so registered names retain their symbol identity.
 
 Systems beside the core are `cl-spec/check-it` (generation and shrinking),
-`cl-spec/instrument` (runtime contract wrappers), `cl-spec/specs` (executable
+`cl-spec/instrument` (runtime contract wrappers), `cl-spec/mutation` (comparison of
+pure implementations), `cl-spec/specs` and `cl-spec/specs/mutation` (executable
 self-specifications), `cl-spec/tests`, `cl-spec/examples/structured-data`,
 `cl-spec/examples/function-spec-cases` and
 `cl-spec/examples/stateful-withdraw`.
@@ -150,6 +151,8 @@ The conventional suite in `tests/state-observation-test.lisp` runs without the b
 New test files must be listed in `tests.lisp`.
 The fault-injection and repair-comparison tasks are separate from the suite and
 live in `eval/`; they never run during a normal `cl-spec` load or test run.
+CI runs `cl-spec/eval/function-mutations-test` separately for the worked
+comparisons. The optional evaluator's own tests are in `tests/mutation-test.lisp`.
 
 ## Commit & Pull Request Guidelines
 
@@ -231,6 +234,9 @@ Opt-in coverage lives in `src/coverage.lisp`, `src/coverage-report.lisp` and
 `src/coverage-plist.lisp`. The check-it targeting provider is separate in
 `src/backends/check-it-coverage.lisp`. Coverage counts ordinary trials only, does
 not add predicate calls and saves bucket snapshots before target mutation.
+Both modes record plist field coverage. The `:observe` mode also records signs
+and boundaries for required positional arguments with inline integer ranges.
+The `:exercise` plan still targets only plist dimensions.
 Missing measurement is not zero. Fixture recipes are not call-argument coverage;
 checked coverage waits for cleanup. See `docs/guides/coverage.md` and the approved
 `docs/superpowers/specs/2026-09-27-coverage-protocol-design.md`.
