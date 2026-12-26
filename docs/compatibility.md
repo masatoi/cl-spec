@@ -203,8 +203,8 @@ Release 1.4.0 adds `:arguments-v2` alongside `:plist-v1` in coverage schema
 version 1. The new provider adds observed integer argument boundaries and
 signs. Read `:provider-version`, `:dimensions` and the inapplicable buckets
 from the report's saved schema. A missing dimension carries no measurement.
-The exercise plan stays on `:plist-v1`. Neither provider changes policy v1 or
-the counterexample format.
+Both modes still observe plist fields. The `:exercise` plan stays on `:plist-v1`.
+Evidence policy v1 and both saved counterexample formats remain unchanged.
 
 ## Saved counterexamples and replay
 

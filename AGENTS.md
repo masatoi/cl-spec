@@ -234,8 +234,9 @@ Opt-in coverage lives in `src/coverage.lisp`, `src/coverage-report.lisp` and
 `src/coverage-plist.lisp`. The check-it targeting provider is separate in
 `src/backends/check-it-coverage.lisp`. Coverage counts ordinary trials only, does
 not add predicate calls and saves bucket snapshots before target mutation.
-The `:observe` mode records signs and boundaries for required positional
-arguments with inline integer ranges. The `:exercise` plan covers plist fields.
+Both modes record plist field coverage. The `:observe` mode also records signs
+and boundaries for required positional arguments with inline integer ranges.
+The `:exercise` plan still targets only plist dimensions.
 Missing measurement is not zero. Fixture recipes are not call-argument coverage;
 checked coverage waits for cleanup. See `docs/guides/coverage.md` and the approved
 `docs/superpowers/specs/2026-09-27-coverage-protocol-design.md`.

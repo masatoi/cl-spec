@@ -85,7 +85,7 @@
 | Fixture | 実装済み（`:isolation :fresh` / `:around`） | `defspec-function`の`:fixture`と`check-fixture`。recipeを生成・縮小し、試行ごとにsetup／cleanupで新しい状態を作る。fixtureを持つ契約は縮小され、結果と反例artifactはschema version 2になる。呼び出し側のラッパーでトランザクションを適用できる（§73.5） |
 | 反例artifactと直接再検査 | 実装済み | `make-counterexample-artifact`、`serialize-counterexample-artifact`／`deserialize-counterexample-artifact`（reader を使わない有界codec）、`recheck-counterexample`。再生成によるreplayとは別の操作（§57、§73.5 addendum: counterexample artifacts） |
 | 検証の十分性評価 | 実装済み | `evidence-summary`、`assess-evidence`。`:passed`と、方針を満たした`:satisfied`を区別する（Evidence sufficiency addendum） |
-| Coverage | 実装済み（宣言から導ける範囲） | `coverage-schema`、`coverage-data`。必須位置引数に直接宣言した`(range integer ...)`の境界と符号を`:observe`で計測する。`:exercise`の対象は引き続きplistに限る。計測していない次元は未測定として扱う（[入力カバレッジ](guides/coverage.md)） |
+| Coverage | 実装済み（宣言から導ける範囲） | `coverage-schema`、`coverage-data`。plistのフィールドは両モードで計測する。`:observe`では必須位置引数に直接宣言した`(range integer ...)`の境界と符号も計測する。`:exercise`の生成計画はplistに限る。計測していない次元は未測定として扱う（[入力カバレッジ](guides/coverage.md)） |
 | 法則と要求 | 実装済み | `deflaw`、`deflaw-set`、`defrequirements`で宣言し、`check-requirements`で要求と検証結果を照合する。[ガイド](guides/law-requirements.md) |
 | 人間向けdescribeビュー | 実装済み（テキスト） | `describe-spec`、`describe-property`、`describe-function`、`describe-requirements`。構造化データの投影で、検査を実行しない。 |
 | Markdown仕様カタログ | 実装済み | `export-specification`で登録済みの宣言と参照関係を出力する。保存済みの結果や要求の検証記録を付加できる。[ガイド](guides/law-requirements.md#export-a-markdown-catalog) |
