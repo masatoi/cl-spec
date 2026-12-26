@@ -4929,7 +4929,7 @@ keyword optionを指定した呼出し(`:registry`、`:state-policy`)、組み�
 result/artifactの基本envelope、instrumentationの基本protocolは取り込み済みである。
 独自registry実装は`check-registry-implementation`で同じ契約・Propertyにより検査できる。
 残る記述範囲は、すべてのkeyword option組合せ、独自のgenerator backend実装、`defspec`自身の不正form、
-shrink候補生成の全過程、未実装の`describe-*`である。
+shrink候補生成の全過程、`describe-*`の表示である。
 不正DSLの有限例は`:signals`によるFunction SpecとmacroexpansionのPropertyで表現する。
 `validate`は適合・拒否と3種の参照エラーを1つの契約にまとめ、拒否条件のvalue・errorsとexplain-dataの
 関係は引き続きPropertyで記述する。`registry-register-property`の状態契約は逐次実行を対象とし、

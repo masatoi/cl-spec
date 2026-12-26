@@ -103,7 +103,8 @@ by name, sorted queries and the property reverse indexes.
 The explicit `:registry` selects where cl-spec resolves declarations and their
 references. User callbacks see the caller's dynamic `*registry*`. A callback
 that calls cl-spec with an omitted `:registry` uses that dynamic binding.
-This includes callbacks invoked through `check-requirements` and custom generators.
+This includes callbacks invoked through `check-requirements`, custom generators
+and `cl-spec/mutation:check-mutations`.
 
 `generator-for` resolves the root and its dependencies in one registry. Its
 `:registry` argument defaults to `*registry*` and takes precedence over any
@@ -203,6 +204,10 @@ Release 1.4.0 adds `:arguments-v2` alongside `:plist-v1` in coverage schema
 version 1. The new provider adds observed integer argument boundaries and
 signs. Read `:provider-version`, `:dimensions` and the inapplicable buckets
 from the report's saved schema. A missing dimension carries no measurement.
+`schema-info` describes the newest provider under `:coverage-protocol`: its
+`:provider-version` is now `:arguments-v2`, and `:provider-versions` lists every
+version a report can carry. The added dimensions count towards `:dimension-limit`,
+so a schema that was `:complete` can become `:partial`.
 Both modes still observe plist fields. The `:exercise` plan stays on `:plist-v1`.
 Evidence policy v1 and both saved counterexample formats remain unchanged.
 
