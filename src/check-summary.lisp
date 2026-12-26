@@ -2,7 +2,8 @@
 
 (defpackage #:cl-spec/src/check-summary
   (:use #:cl)
-  (:import-from #:cl-spec/src/evidence #:evidence-summary #:assess-evidence)
+  (:import-from #:cl-spec/src/evidence #:evidence-summary #:assess-evidence-summary
+                #:validate-evidence-policy)
   (:export #:format-check-summary))
 
 (in-package #:cl-spec/src/check-summary)
@@ -32,15 +33,40 @@
                (if (eq kind :requested-trials-not-completed) "trials completed" "checked")
                (getf finding :observed) (getf finding :required))))))
 
+(defun write-integer-coverage (stream coverage)
+  "Show checked counts for observed integer arguments using only the saved schema."
+  (let ((schema (getf coverage :schema)))
+    (when (eq :arguments-v2 (getf schema :provider-version))
+      (loop for dimension in (getf schema :dimensions)
+            for row in (getf coverage :dimensions)
+            for checked = (find :checked (getf row :stages) :key (lambda (s) (getf s :stage)))
+            when (and (null (getf dimension :field-path))
+                      (member (getf dimension :kind) '(:numeric-sign :numeric-boundary)))
+              do (format stream " | ~A checked" (single-line-name (getf dimension :argument)))
+                 (cond
+                   ((eq :collected (getf checked :availability))
+                    (when (eq :partial (getf coverage :collection))
+                      (write-string " (partial)" stream))
+                    (loop for (bucket count) in (getf checked :buckets)
+                          do (format stream " ~A ~D" (string-downcase bucket)
+                                     (if (member bucket (getf dimension :inapplicable-buckets))
+                                         "n/a" count)))
+                    (when (plusp (getf checked :unknown-trials))
+                      (format stream " unknown ~D" (getf checked :unknown-trials))))
+                   (t (format stream " ~A unknown" (string-downcase (getf dimension :kind)))))))))
+
 (defun format-check-summary (result &key (policy nil policy-p) stream)
   "Return one line describing RESULT's saved execution status and evidence.
 
 With POLICY, report the explicit assessment, observed shortfalls and missing
 measurements. Omitting POLICY shows unassessed evidence and any observed gaps.
 Accepts the generated and direct results supported by EVIDENCE-SUMMARY.
+Observed integer arguments include their saved checked bucket counts.
 With an output STREAM, write the line and a newline and return NIL.
 T selects standard output. Formatting never reruns the check."
-  (let* ((data (if policy-p (assess-evidence result policy) (evidence-summary result)))
+  (let* ((validated (when policy-p (validate-evidence-policy policy)))
+         (summary (evidence-summary result))
+         (data (if policy-p (assess-evidence-summary summary validated) summary))
          (name (getf (getf data :subject) :name))
          (line (with-output-to-string (out)
                  (when name
@@ -53,7 +79,8 @@ T selects standard output. Formatting never reruns the check."
                  (dolist (findings (list (getf data :gaps) (getf data :unknowns)))
                    (dolist (finding findings)
                      (write-string " | " out)
-                     (write-finding out finding))))))
+                     (write-finding out finding)))
+                 (write-integer-coverage out (getf summary :coverage)))))
     (if stream
         (progn (write-line line (if (eq stream t) *standard-output* stream)) nil)
         line)))

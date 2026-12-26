@@ -15,17 +15,42 @@
   (:export #:plist-coverage-schema #:observe-dimension #:*plist-observation-indexes*))
 (in-package #:cl-spec/src/coverage-plist)
 
-(defun integer-boundaries (range)
-  "Return the inward-rounded endpoints of a finite integer range."
+(defun integer-boundaries (range &key open-ends)
+  "Return inclusive integer endpoints and a validity flag. NIL denotes an absent end."
   (let ((minimum (range-spec-minimum range))
         (maximum (range-spec-maximum range)))
     (when (and (eq 'integer (range-spec-base-type range))
-               (finite-real-p minimum) (finite-real-p maximum))
-      (values (ceiling minimum) (floor maximum)))))
+               (or (and open-ends (eq minimum :unbounded)) (finite-real-p minimum))
+               (or (and open-ends (eq maximum :unbounded)) (finite-real-p maximum)))
+      (let ((lo (unless (eq minimum :unbounded) (ceiling minimum)))
+            (hi (unless (eq maximum :unbounded) (floor maximum))))
+        (when (or (null lo) (null hi) (<= lo hi))
+          (values lo hi t))))))
 
-(defun plist-coverage-schema (roots registry dimension-limit depth-limit)
-  "Describe statically accessible plist dimensions without invoking readers or predicates."
-  (let ((dimensions nil) (unexpanded nil) (count 0))
+(defun add-integer-argument (name range add omit)
+  "Report actual endpoints and sign separately, without planning generator targets."
+  (multiple-value-bind (lo hi valid-p) (integer-boundaries range :open-ends t)
+    (unless valid-p
+      (return-from add-integer-argument (funcall omit (list name) :unsupported-boundary)))
+    (flet ((record (kind buckets unavailable)
+             (funcall add name nil kind buckets
+                      (list :minimum lo :maximum hi :inapplicable-buckets unavailable
+                            :targetable nil :targeting-reason :observation-only))))
+      (when (or lo hi)
+        (record :numeric-boundary
+                (cond ((and lo hi) '(:lower :upper :interior))
+                      (lo '(:lower))
+                      (t '(:upper)))
+                (when (and lo hi (<= (- hi lo) 1)) '(:interior))))
+      (record :numeric-sign '(:negative :zero :positive)
+              (append (when (and lo (>= lo 0)) '(:negative))
+                      (when (or (and lo (> lo 0)) (and hi (< hi 0))) '(:zero))
+                      (when (and hi (<= hi 0)) '(:positive)))))))
+
+(defun plist-coverage-schema (roots registry dimension-limit depth-limit
+                              &optional (required-count 0))
+  "Discover plist dimensions first, then inline integer ranges on required arguments."
+  (let ((dimensions nil) (unexpanded nil) (count 0) (provider :plist-v1))
     (labels ((omit (path reason)
                (push (list :path path :reason reason) unexpanded)
                (when (or (eq reason :dimension-limit) (>= (length unexpanded) dimension-limit))
@@ -54,7 +79,7 @@
                             (and targetable (null (spec-generator-name node)))))))
                  ((and path (typep node 'range-spec))
                   (multiple-value-bind (lo hi) (integer-boundaries node)
-                    (if (and lo (<= lo hi))
+                    (if lo
                         (add name path :numeric-boundary '(:lower :upper :interior)
                              (list :minimum lo :maximum hi
                                    :inapplicable-buckets
@@ -82,8 +107,14 @@
                       (spec-children node))
                   (omit (cons name path) :unsupported-composite)))))
       (catch 'discovery-limit
-        (dolist (root roots) (walk (second root) (first root) nil nil 0 t))))
-    (list :schema-version 1 :record-kind :coverage-schema :provider-version :plist-v1
+        (dolist (root roots) (walk (second root) (first root) nil nil 0 t))
+        ;; Keep the existing plist order and limits. Only direct range
+        ;; declarations qualify, so never resolve named references again.
+        (loop for (name node) in roots repeat required-count
+              when (and (typep node 'range-spec) (eq 'integer (range-spec-base-type node)))
+                do (setf provider :arguments-v2)
+                   (add-integer-argument name node #'add #'omit))))
+    (list :schema-version 1 :record-kind :coverage-schema :provider-version provider
           :discovery (if unexpanded :partial :complete)
           :dimensions (nreverse dimensions) :unexpanded (nreverse unexpanded))))
 
@@ -130,6 +161,12 @@ A present NIL entry records a malformed plist.")
       (:numeric-boundary
        (let ((lo (getf dimension :minimum)) (hi (getf dimension :maximum)))
          (if (not (integerp value)) :unknown
-             (append (when (= value lo) '(:lower)) (when (= value hi) '(:upper))
-                     (when (< lo value hi) '(:interior))))))
+             (append (when (and lo (= value lo)) '(:lower))
+                     (when (and hi (= value hi)) '(:upper))
+                     (when (and lo hi (< lo value hi)) '(:interior))))))
+      (:numeric-sign
+       (cond ((not (integerp value)) :unknown)
+             ((minusp value) '(:negative))
+             ((zerop value) '(:zero))
+             (t '(:positive))))
       (otherwise :unknown))))

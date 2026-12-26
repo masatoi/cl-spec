@@ -15,6 +15,7 @@
   (:import-from #:cl-spec/tests/coverage-test)
   (:import-from #:cl-spec/tests/coverage-direct-test)
   (:import-from #:cl-spec/tests/coverage-run-test)
+  (:import-from #:cl-spec/tests/integer-coverage-test)
   (:import-from #:cl-spec/tests/evidence-test)
   (:import-from #:cl-spec/tests/check-summary-test)
   (:import-from #:cl-spec/tests/evidence-run-test)

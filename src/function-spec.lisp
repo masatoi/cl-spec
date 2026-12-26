@@ -99,7 +99,8 @@
   (:import-from #:cl-spec/src/call-schema
                 #:make-call-layout #:bind-call-arguments #:bound-call-values
                 #:make-return-schema #:return-schema-value #:return-schema-mode
-                #:call-layout-bindings #:call-layout-accepts-p #:bound-call-bindings
+                #:call-layout-bindings #:call-layout-required-count
+                #:call-layout-accepts-p #:bound-call-bindings
                 #:call-layout-named-arguments #:call-layout-shape-error #:argument-binding-kind
                 #:argument-binding-name #:argument-binding-spec #:argument-binding-supplied-name
                 #:call-arguments-spec)
@@ -1376,8 +1377,10 @@ closure reaches the digest."
                                      (normalize-spec-form 'boolean)))))))
 
 (defmethod coverage-inputs ((contract function-spec))
-  (loop for binding in (call-layout-bindings (function-spec-call-layout contract))
-        collect (list (argument-binding-name binding) (argument-binding-spec binding))))
+  (let ((layout (function-spec-call-layout contract)))
+    (values (loop for binding in (call-layout-bindings layout)
+                  collect (list (argument-binding-name binding) (argument-binding-spec binding)))
+            (call-layout-required-count layout))))
 
 (defmethod definition-coverage-schema :around ((contract function-spec) registry options)
   (declare (ignore registry options))

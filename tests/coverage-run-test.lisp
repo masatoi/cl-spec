@@ -97,6 +97,42 @@
           (ok (eq :not-collected (getf stage :availability)))
           (ok (not (getf stage :buckets))))))))
 
+(defclass partial-integer-backend () ())
+
+(defmethod cl-spec/src/generator:run-generated-test
+    ((backend partial-integer-backend) property &key options)
+  (declare (ignore backend options))
+  (cl-spec/src/execution:begin-trial-report property)
+  (cl-spec/src/execution:note-trial-outcome property (cl-spec:observe-trial property '(1)))
+  ;; This legacy backend ran two trials and reported only the first observation.
+  (cl-spec:observe-trial property '(-1))
+  (list :status :passed :trials 2 :rejected 0))
+
+(deftest sign-limitations-and-summary-distinguish-absent-partial-and-unmeasured
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defspec-function identity (:args (x integer)) (:returns integer))
+    (dolist (options '(nil (:mode :observe)))
+      (let* ((call (cl-spec:check-call 'identity '(1) :coverage options))
+             (limitations (getf (cl-spec:evidence-summary call) :limitations)))
+        (ok (not (member :no-sign-coverage limitations)))
+        (ok (not (member :partial-sign-coverage limitations)))))
+    (cl-spec:defspec-function identity (:args (x (range integer -1 1))) (:returns integer))
+    (flet ((run (name)
+             (let ((cl-spec:*generator-backend* (make-instance name)))
+               (cl-spec:check-function 'identity :trials 2 :seed 1
+                 :options '(:coverage (:mode :observe))))))
+      (let* ((result (run 'partial-integer-backend))
+             (report (coverage-data result))
+             (line (cl-spec:format-check-summary result)))
+        (ok (eq :partial (getf report :collection)))
+        (ok (= 1 (getf report :trials)))
+        (ok (member :partial-sign-coverage (getf (cl-spec:evidence-summary result) :limitations)))
+        (ok (search "X checked (partial) lower 0 upper 1 interior 0" line))
+        (ok (search "X checked (partial) negative 0 zero 0 positive 1" line)))
+      (let ((result (run 'silent-coverage-backend)))
+        (ok (member :no-sign-coverage (getf (cl-spec:evidence-summary result) :limitations)))
+        (ok (search "X checked numeric-sign unknown" (cl-spec:format-check-summary result)))))))
+
 (deftest participating-backend-must-complete-coverage
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
         (cl-spec:*generator-backend* (make-instance 'incomplete-backend)))
