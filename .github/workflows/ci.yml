@@ -15,6 +15,9 @@ jobs:
         sbcl: ['2.1.10', '2.5.0']
     env:
       CL_SPEC_CI_SBCL_VERSION: ${{ matrix.sbcl }}
+      # Pin the test dependencies. Rove from 2026-12-26 does not compile on
+      # SBCL 2.1.10 and needs a system on ECL that this job does not install.
+      CL_SPEC_CI_QUICKLISP_DIST: '2026-11-29'
 
     steps:
       - name: Checkout
@@ -24,6 +27,7 @@ jobs:
         env:
           # Roswell's current dump code needs newer SBCL internals.
           LISP: sbcl-bin/2.5.0
+          ROSWELL_QUICKLISP_DIST_URI: "http://beta.quicklisp.org/dist/quicklisp/${{ env.CL_SPEC_CI_QUICKLISP_DIST }}/distinfo.txt"
         run: |
           curl -L https://raw.githubusercontent.com/roswell/roswell/master/scripts/install-for-ci.sh | sh
           echo "$HOME/.roswell/bin" >> "$GITHUB_PATH"
@@ -31,6 +35,9 @@ jobs:
       - name: Install dependencies
         run: |
           ros --version
+          ros run --eval '(assert (string= (ql:dist-version "quicklisp")
+                                           (uiop:getenv "CL_SPEC_CI_QUICKLISP_DIST")))' \
+                  --eval '(uiop:quit 0)'
           ros install rove
           if [ "$CL_SPEC_CI_SBCL_VERSION" != 2.5.0 ]; then
             ros install "sbcl-bin/$CL_SPEC_CI_SBCL_VERSION"
