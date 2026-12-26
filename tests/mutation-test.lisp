@@ -360,6 +360,103 @@
         (ok (eq :inconclusive (verdict report :other mode)))
         (ok (eq :checker-error (getf (column report :other mode) :problem)))))))
 
+(defun exhausting-at-zero-p (x)
+  (if (eql x 0) (exhausting-predicate-p x) (integerp x)))
+
+(defun increment-interruption ()
+  "Return the interruption of a run whose original failure, at 37, stays detected."
+  (let* ((report (check-mutations :increment
+                                  (list (reference #'identity)
+                                        (mutant :plus #'1+ '(37) (post 0)))
+                                  :revision "stack-7" :examples '((37)) :seed 1 :trials 5))
+         (run (column report :plus :generated)))
+    (ok (eq :detected (getf run :verdict)))
+    (ok (equal '(37) (getf (getf run :original) :arguments)))
+    (ok (eq :contract (getf (getf run :interruption) :origin)))
+    (getf run :interruption)))
+
+(deftest interrupted-shrinking-reports-the-candidate-that-was-being-evaluated
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defgenerator shrink-twice ()
+      (:shrink (args) (case (first args) (37 '((1))) (1 '((0)))))
+      '(37))
+    (cl-spec:defgenerator shrink-directly ()
+      (:shrink (args) (when (= 37 (first args)) '((0))))
+      '(37))
+    (cl-spec:defgenerator shrinker-exhausts ()
+      (:shrink (args) (if (= 37 (first args)) '((1)) (exhaust-stack 0)))
+      '(37))
+    ;; The candidate never reaches the target when :PRE stops it.
+    (cl-spec:defspec-function target
+      (:args (x (range integer 0 1000))) (:args-generator shrink-twice)
+      (:pre (exhausting-at-zero-p x)) (:returns integer) (:post (= result x)))
+    (ok (equal '(0) (getf (increment-interruption) :arguments)))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 0 1000))) (:args-generator shrink-directly)
+      (:pre (exhausting-at-zero-p x)) (:returns integer) (:post (= result x)))
+    (ok (equal '(0) (getf (increment-interruption) :arguments)))
+    ;; Validation of the candidate comes before :PRE.
+    (cl-spec:defspec-function target
+      (:args (x (satisfies exhausting-at-zero-p))) (:args-generator shrink-twice)
+      (:returns integer) (:post (= result x)))
+    (ok (equal '(0) (getf (increment-interruption) :arguments)))
+    ;; A shrinker that stops before proposing a candidate has no input to report.
+    (cl-spec:defspec-function target
+      (:args (x (range integer 0 1000))) (:args-generator shrinker-exhausts)
+      (:returns integer) (:post (= result x)))
+    (ok (eq :not-collected (getf (increment-interruption) :arguments)))))
+
+(deftest interrupted-native-shrinking-reports-the-candidate-that-was-being-evaluated
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
+        (seen nil))
+    (cl-spec:defspec-function target
+      (:args (x (range integer 0 1000)))
+      (:pre (progn (push x seen) (if (< x 20) (exhausting-predicate-p x) t)))
+      (:returns integer) (:post (= result x)))
+    (let* ((report (check-mutations :native
+                                    (list (reference #'identity)
+                                          (mutant :plus #'1+ '(500) (post 0)))
+                                    :revision "stack-8" :examples '((500)) :seed 1 :trials 3))
+           ;; Only the interrupted candidate is this small.
+           (small (remove-if-not (lambda (x) (< x 20)) seen))
+           (run (column report :plus :generated))
+           (interruption (getf run :interruption)))
+      (ok (eq :accepted (verdict report :baseline :generated)))
+      (ok (eq :detected (getf run :verdict)))
+      (ok (eql 1 (length small)))
+      (ok (equal small (getf interruption :arguments))))))
+
+(deftest interrupted-shrinking-keeps-the-case-of-the-candidate
+  (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry)))
+    (cl-spec:defgenerator shrink-twice ()
+      (:shrink (args) (case (first args) (37 '((1))) (1 '((0)))))
+      '(37))
+    (flet ((interruption ()
+             (let* ((report (check-mutations
+                             :cases
+                             (list (reference #'identity)
+                                   (mutant :plus #'1+ '(37) (list* :case :positive (post 0))))
+                             :revision "stack-9" :examples '((37)) :seed 1 :trials 5))
+                    (run (column report :plus :generated)))
+               (ok (eq :detected (getf run :verdict)))
+               (ok (eq :positive (getf (getf run :original) :case)))
+               (ok (equal '(0) (getf (getf run :interruption) :arguments)))
+               (getf run :interruption))))
+      (cl-spec:defspec-function target
+        (:args (x (range integer 0 1000))) (:args-generator shrink-twice)
+        (:cases
+         (:positive (:when (plusp x)) (:returns integer) (:post (= result x)))
+         (:zero (:when (zerop x)) (:returns integer) (:post (exhausting-predicate-p x)))))
+      (ok (eq :zero (getf (interruption) :case)))
+      ;; A guard that exhausts the stack selects no case, and none is carried over.
+      (cl-spec:defspec-function target
+        (:args (x (range integer 0 1000))) (:args-generator shrink-twice)
+        (:cases
+         (:positive (:when (and (exhausting-at-zero-p x) (plusp x)))
+                    (:returns integer) (:post (= result x)))
+         (:zero (:when (zerop x)) (:returns integer))))
+      (ok (null (getf (interruption) :case))))))
+
 (deftest stack-exhaustion-retains-the-selected-case
   (let ((cl-spec:*registry* (cl-spec:make-hash-table-registry))
         (guard-calls 0))

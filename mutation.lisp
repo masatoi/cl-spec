@@ -12,7 +12,7 @@
   (:import-from #:cl-spec/src/function-spec-definition #:state-observing-contract-p)
   (:import-from #:cl-spec/src/function-spec #:*target-case*)
   (:import-from #:cl-spec/src/trial-report
-                #:*trial-report-context* #:report-counts #:report-original)
+                #:*trial-report-context* #:report-counts #:report-original #:report-candidate)
   (:import-from #:cl-spec/src/utils/lists #:finite-list-p)
   (:import-from #:cl-spec/src/execution #:snapshot-value)
   (:import-from #:cl-spec/src/definition-validation
@@ -219,11 +219,13 @@ take its counts and any original failure from the report of completed trials."
                          :options (property-result-options result)
                          :provenance (property-result-provenance result)))
              ((or error storage-condition) (condition)
-               ;; A contract callback can also exhaust the stack on a shrink candidate.
+               ;; A contract callback can also exhaust the stack on a shrink candidate,
+               ;; before the target sees it. The last call may have another input.
                (if (and report (report-original report) (not (typep condition 'error)))
                    (interrupted :contract
-                                (list :arguments (first calls)
-                                      :outcome (list :condition-type (type-of condition))))
+                                (list* :outcome (list :condition-type (type-of condition))
+                                       (or (report-candidate report)
+                                           '(:arguments :not-collected))))
                    (list :status :error :problem :check-error
                          :condition-type (type-of condition)))))))))))
 

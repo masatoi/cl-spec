@@ -45,7 +45,8 @@
                 #:coverage-fixture-p #:coverage-precondition-observed-p)
   (:import-from #:cl-spec/src/execution #:observe-coverage-trial)
   (:import-from #:cl-spec/src/call-schema #:bound-call-presence)
-  (:import-from #:cl-spec/src/trial-report #:validate-case-trial-report)
+  (:import-from #:cl-spec/src/trial-report
+                #:validate-case-trial-report #:note-candidate-case)
   (:import-from #:cl-spec/src/evidence
                 #:evidence-facts #:evidence-summary #:evidence-subject #:evidence-declared-cases
                 #:single-observation-report)
@@ -1046,6 +1047,7 @@ its classification. Nothing is re-run to build the evidence."
                      (when selection-condition
                        (return-from evaluate (selection-failure selection-condition)))
                      (setf selected-case case)
+                     (when case (note-candidate-case property (function-case-name case)))
                      (multiple-value-bind
                            (returns signals post post-forms values-post-p
                             state-post-function state-post-forms)

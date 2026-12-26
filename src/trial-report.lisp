@@ -8,7 +8,8 @@
                 #:observation-failure-p #:observation-from-current-run-p #:snapshot-value
                 #:claim-observation-report #:observation-reported-to-p)
   (:export #:*trial-report-context* #:make-trial-report-context
-           #:report-counts #:report-original
+           #:report-counts #:report-original #:report-candidate
+           #:begin-shrink-candidate #:end-shrink-candidate #:note-candidate-case
            #:end-trial-report #:completed-trial-report #:validate-case-trial-report))
 (in-package #:cl-spec/src/trial-report)
 
@@ -18,7 +19,10 @@
    (token :initform (list nil) :reader report-token)
    (counts :initform (list :passed 0 :failed 0 :rejected 0 :error 0) :accessor report-counts)
    (original :initform nil :accessor report-original
-             :documentation "First failing normal trial, retained before any shrinking."))
+             :documentation "First failing normal trial, retained before any shrinking.")
+   (candidate :initform nil :accessor report-candidate
+              :documentation "Plist with the :ARGUMENTS and selected :CASE of the shrink
+candidate being evaluated, or NIL between candidates. A nonlocal exit leaves it in place."))
   (:documentation "Run-owned normal-trial measurements; never stored on a definition."))
 
 (defvar *trial-report-context* nil
@@ -49,6 +53,27 @@
       (incf (getf (report-counts report) (trial-observation-status observation)))
       (when (and (observation-failure-p observation) (null (report-original report)))
         (setf (report-original report) observation)))))
+
+(defun active-report (property)
+  "Return the current report when it belongs to PROPERTY, excluding nested checks."
+  (let ((report *trial-report-context*))
+    (when (and report (eq property (report-property report))) report)))
+
+(defun begin-shrink-candidate (property arguments)
+  "Record ARGUMENTS before a candidate reaches any validator, guard or target."
+  (let ((report (active-report property)))
+    (when report (setf (report-candidate report) (list :arguments arguments :case nil)))))
+
+(defun end-shrink-candidate (property)
+  "Forget the last candidate before the shrinker proposes another."
+  (let ((report (active-report property)))
+    (when report (setf (report-candidate report) nil))))
+
+(defun note-candidate-case (property case)
+  "Record the CASE selected for the candidate being evaluated, if there is one."
+  (let ((report (active-report property)))
+    (when (and report (report-candidate report))
+      (setf (getf (report-candidate report) :case) case))))
 
 (defun end-trial-report (property)
   "Close an opt-in report after the backend's final normal-trial observation."
