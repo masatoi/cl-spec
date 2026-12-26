@@ -20,7 +20,8 @@
                 #:next-coverage-target #:*coverage-target*)
   (:import-from #:cl-spec/src/execution #:observe-coverage-trial)
   (:import-from #:cl-spec/src/generator #:backend-trial-reporting)
-  (:import-from #:cl-spec/src/trial-report #:end-trial-report)
+  (:import-from #:cl-spec/src/trial-report
+                #:end-trial-report #:begin-shrink-candidate #:end-shrink-candidate)
   (:import-from #:cl-spec/src/ir #:spec-metadata #:tuple-spec-element-specs)
   (:import-from #:cl-spec/src/function-spec #:fixture-check-property)
   (:import-from #:cl-spec/src/generator #:backend-trial-lifecycle)
@@ -375,6 +376,7 @@ the value from the argument snapshot and each candidate binds that one argument.
                  (values (check-it-progress-accepted progress) different
                          (shrink-progress-report reason) abort)))
              (consider (candidate)
+               (begin-shrink-candidate property candidate)
                (incf (check-it-progress-shrink-candidates progress))
                (let ((observation
                        (call-with-shrink-candidate
@@ -416,6 +418,7 @@ the value from the argument snapshot and each candidate binds that one argument.
       (loop
         (when (= (check-it-progress-shrink-candidates progress) budget)
           (finish :budget-exhausted))
+        (end-shrink-candidate property)
         (let* ((input (snapshot-value current))
                (candidates
                  (with-shrink-clock
@@ -544,32 +547,36 @@ Only exhaustion owned by the active generation request ends this run."
               (shrink
                generator
                (lambda (arguments)
-                 (with-native-candidate
-                   (when trial-timeout (incf (check-it-progress-shrink-candidates progress)))
-                   (handler-case
-                       (call-with-native-argument-snapshot
-                        arguments
-                        (lambda (before)
-                          (let ((admitted (and (finite-list-p arguments)
-                                               (funcall validator arguments))))
-                            (unless (same-value-p before arguments) (stop-for-mutation))
-                            (if admitted
-                                (let ((candidate (observe-trial property arguments
-                                                                :context context)))
-                                  (when (trial-observation-arguments-mutated-p candidate)
-                                    (stop-for-mutation))
-                                  (cond
-                                    ((not (observation-failure-p candidate)) t)
-                                    ((failure-identities-match-p
-                                      (trial-observation-signature original)
-                                      (trial-observation-signature candidate))
-                                     (unless (same-value-p (trial-observation-arguments original)
-                                                           (trial-observation-arguments candidate))
-                                       (accept-native-candidate candidate))
-                                     nil)
-                                    (t (setf different t) t)))
-                                t))))
-                     (error () (setf different t) t)))))
+                 (begin-shrink-candidate property arguments)
+                 (prog1
+                     (with-native-candidate
+                       (when trial-timeout (incf (check-it-progress-shrink-candidates progress)))
+                       (handler-case
+                           (call-with-native-argument-snapshot
+                            arguments
+                            (lambda (before)
+                              (let ((admitted (and (finite-list-p arguments)
+                                                   (funcall validator arguments))))
+                                (unless (same-value-p before arguments) (stop-for-mutation))
+                                (if admitted
+                                    (let ((candidate (observe-trial property arguments
+                                                                    :context context)))
+                                      (when (trial-observation-arguments-mutated-p candidate)
+                                        (stop-for-mutation))
+                                      (cond
+                                        ((not (observation-failure-p candidate)) t)
+                                        ((failure-identities-match-p
+                                          (trial-observation-signature original)
+                                          (trial-observation-signature candidate))
+                                         (unless (same-value-p
+                                                  (trial-observation-arguments original)
+                                                  (trial-observation-arguments candidate))
+                                           (accept-native-candidate candidate))
+                                         nil)
+                                        (t (setf different t) t)))
+                                    t))))
+                         (error () (setf different t) t)))
+                   (end-shrink-candidate property))))
             (generation-budget-exhausted (condition)
               (if (owned-generation-exhaustion-p condition :shrinking)
                   (error condition)

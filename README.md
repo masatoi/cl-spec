@@ -1489,7 +1489,9 @@ observations for failures. Missing counts or contradictory evidence signal
 The `describe-*` functions print human-readable views of the data that
 `spec-data`, `property-data`, `function-spec-data` and `requirements-data`
 return. They run no check, call no predicate or target, and write nothing to
-the registry.
+the registry. The names below stand for definitions registered in your
+application. The `:evidence` line also needs a contract whose arguments can be
+generated.
 
 ```lisp
 (cl-spec:describe-function 'withdraw!)                       ; contract summary

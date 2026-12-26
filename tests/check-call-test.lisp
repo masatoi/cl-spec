@@ -782,12 +782,12 @@ support the same GETF calls as an ordinary argument-spec error."
       (:pre (> n 5))
       (:returns integer))
     (testing "an unknown function spec signals"
-      (signals (check-call 'no-such-function-spec (list 1)) 'unknown-function-spec))
+      (ok (signals (check-call 'no-such-function-spec (list 1)) 'unknown-function-spec)))
     (testing "a registered contract with no function signals"
       (cl-spec:defspec-function undefined-target-function
         (:args (n integer))
         (:returns integer))
-      (signals (check-call 'undefined-target-function (list 1)) 'unbound-target))
+      (ok (signals (check-call 'undefined-target-function (list 1)) 'unbound-target)))
     (testing "invalid raw arguments signal with their structured errors"
       (let ((condition
               (handler-case (progn (check-call 'unary-target (list "x")) nil)
@@ -818,7 +818,7 @@ support the same GETF calls as an ordinary argument-spec error."
         (:returns integer))
       (reset-counters)
       (setf *scenario* :sum)
-      (signals (check-call 'dyad-target (list 1 2)) 'undefined-function)
+      (ok (signals (check-call 'dyad-target (list 1 2)) 'undefined-function))
       (ok (zerop *calls*))))
   (testing "a mis-called precondition predicate propagates"
     (with-fresh-registry
@@ -832,7 +832,7 @@ support the same GETF calls as an ordinary argument-spec error."
                                                               t))))
         (reset-counters)
         (setf *scenario* :sum)
-        (signals (check-call contract (list 1 2)) 'program-error)
+        (ok (signals (check-call contract (list 1 2)) 'program-error))
         (ok (zerop *calls*))))))
 
 (deftest observed-clauses-turn-broken-conditions-into-contract-errors

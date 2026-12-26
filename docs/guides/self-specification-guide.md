@@ -13,8 +13,8 @@ source modules. For example, registry writes are in
 [`specs/validator.lisp`](../../specs/validator.lisp). The root
 [`specs.lisp`](../../specs.lisp) is the registration entry point.
 
-Everything named here exists in the current implementation; the `describe-*`
-printers are still stubs and no convenience API is invented for this guide.
+Everything named here exists in the current implementation, and no convenience
+API is invented for this guide.
 
 ## 1. Load the bundle in a fresh image
 
