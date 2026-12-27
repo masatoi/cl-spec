@@ -14,7 +14,7 @@
                 #:float-type-p #:compound-numeric-interval #:interval-endpoint
                 #:+default-type-size+ #:relative-numeric-bounds #:float-range-generator
                 #:rational-range-generator #:make-shrinking-number-generator
-                #:one-sided-span-factor)
+                #:one-sided-reach)
   (:import-from #:check-it
                 #:generator
                 #:generate
@@ -586,12 +586,11 @@ this one value and no other generator of the run."))
    (limit :initarg :limit :initform nil :reader one-sided-limit))
   (:documentation "Draw integers on one side of BOUND: above it when DIRECTION is 1, below when -1.
 
-A draw lies within a reach of BOUND.  The reach is S times ONE-SIDED-SPAN-FACTOR,
-drawn afresh for each value, where S is SPAN, or max(|BOUND|, CHECK-IT:*SIZE*)
-without one: a bound far from zero still yields values that differ in proportion
-to it, most of them within S of the bound and the rest up to eight times as far,
-which takes a range that contains zero across it.  LIMIT, when given, is the
-largest reach allowed.  The draw does not go through check-it's INT-GENERATOR,
+A draw lies within a reach of BOUND.  ONE-SIDED-REACH draws the reach afresh for
+each value from S, which is SPAN, or max(|BOUND|, CHECK-IT:*SIZE*) without one: a
+bound far from zero still yields values that differ in proportion to it, and a
+range that contains zero crosses it.  LIMIT, when given, is the largest reach
+allowed.  The draw does not go through check-it's INT-GENERATOR,
 which clamps a bound to *SIZE* and so drew a single value once *SIZE* had been
 raised to |BOUND| (issue #77), and it leaves *SIZE* as other generators see it."))
 
@@ -599,8 +598,7 @@ raised to |BOUND| (issue #77), and it leaves *SIZE* as other generators see it."
   "Draw GENERATOR's bound plus a step away from it, within the reach of this draw."
   (let* ((bound (one-sided-bound generator))
          (limit (one-sided-limit generator))
-         (reach (* (one-sided-span-factor)
-                   (or (one-sided-span generator) (max *size* (abs bound))))))
+         (reach (one-sided-reach (or (one-sided-span generator) (max *size* (abs bound))))))
     (+ bound (* (one-sided-direction generator)
                 (random (1+ (if limit (min limit reach) reach)))))))
 
@@ -653,7 +651,7 @@ zero width and overflowed beyond single-float range (issues #60 and #76).  Every
 shape is therefore drawn as a unit draw scaled by SCALED-REAL-GENERATOR, which
 depends on neither:
   - finite/finite: LOWER plus [0, 1) of the width;
-  - LOWER/*: LOWER plus [0, 1) of max(|LOWER|, *SIZE*) times ONE-SIDED-SPAN-FACTOR,
+  - LOWER/*: LOWER plus [0, 1) of the ONE-SIDED-REACH of max(|LOWER|, *SIZE*),
     and * /UPPER its mirror image, so a bound far from zero still yields values
     that differ and a range that contains zero yields both signs;
   - * / *: [-1, 1) of *SIZE*, as check-it's own unbounded REAL draws.
@@ -663,7 +661,7 @@ drawn near and is refused as :RANGE-TOO-WIDE."
   (flet ((one-sided-reach (bound)
            ;; Exact, since doubling a float bound near its format's limit overflows.
            ;; SCALED-REAL-GENERATOR then limits the reach to the headroom left.
-           (lambda () (* (one-sided-span-factor) (rational (max (abs bound) *size*)))))
+           (lambda () (one-sided-reach (rational (max (abs bound) *size*)))))
          (too-wide (reason)
            (error 'generator-unavailable :spec spec :kind :range-too-wide :reason reason))
          (shrinkable (source)

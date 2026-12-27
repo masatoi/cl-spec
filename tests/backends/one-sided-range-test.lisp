@@ -1,9 +1,10 @@
 ;;;; tests/backends/one-sided-range-test.lisp
 ;;;;
 ;;;; A numeric range with one open end draws from a span anchored at its finite
-;;;; bound.  The span is max(|bound|, CHECK-IT:*SIZE*) times a factor of 1, 2, 4
-;;;; or 8, each equally likely, so draws stay dense near the bound and still
-;;;; reach the far side of zero and values several spans away.
+;;;; bound.  Three draws in four reach S = max(|bound|, CHECK-IT:*SIZE*) times 1, 2,
+;;;; 4 or 8, so draws stay dense near the bound.  One draw in four is wide and reaches
+;;;; up to 2^14 = 16384 from the bound, however small S is.  A range that already
+;;;; reaches that far, at S = 2048 and above, has no wide draws.
 
 (defpackage #:cl-spec/tests/backends/one-sided-range-test
   (:use #:cl)
@@ -34,10 +35,6 @@
   "Return COUNT values SAMPLE draws from the spec FORM with SEED."
   (sample (normalize-spec-form form) :count count :seed seed))
 
-(defun distances (form bound &key (count 400))
-  "Return how far each of COUNT draws from FORM lies from BOUND."
-  (mapcar (lambda (value) (abs (- value bound))) (draws form :count count)))
-
 (deftest one-sided-ranges-containing-zero-reach-the-other-sign
   (dolist (row '(((range integer -100 *) plusp)
                  ((range integer * 100) minusp)
@@ -55,44 +52,47 @@
           (ok (every (lambda (value) (validp spec value)) values))
           (ok (some other-sign-p values)))))))
 
-(deftest one-sided-ranges-spread-over-eight-spans
-  ;; A bound at 100 or -100 has a span of 100, so the widest window ends 800 away.
-  (dolist (row '(((range integer 100 *) 100)
-                 ((range integer * -100) -100)
-                 ((and (type fixnum) (range integer 100 *)) 100)
-                 ((range real 100 *) 100)
-                 ((range real * -100) -100)
-                 ((and (type rational) (range real 100 *)) 100)
-                 ((type (single-float 100.0 *)) 100)
-                 ((type (double-float * -100d0)) -100)))
+(defparameter *open-domains*
+  '(((range integer 0 *) 0) ((range integer * 0) 0) ((range integer 1 *) 1)
+    ((type (integer 0 *)) 0) ((and integer (range real 0 *)) 0)
+    ((range integer 100 *) 100) ((range integer * -100) -100)
+    ((and (type fixnum) (range integer 0 *)) 0)
+    ((and (type fixnum) (range integer 100 *)) 100)
+    ((range real 0 *) 0) ((range real 100 *) 100) ((range real * -100) -100)
+    ((and (type rational) (range real 0 *)) 0)
+    ((and (type rational) (range real 100 *)) 100)
+    ((type (single-float 0.0 *)) 0) ((type (single-float 100.0 *)) 100)
+    ((type (double-float * -100d0)) -100))
+  "One-sided domains whose draws reach 2^14 from the bound paired with each.")
+
+(deftest one-sided-ranges-stay-dense-near-the-bound-and-reach-far-from-it
+  (dolist (row *open-domains*)
     (destructuring-bind (form bound) row
-      (testing (format nil "~S draws near its bound and up to eight spans away" form)
-        (let ((spec (normalize-spec-form form))
-              (found (distances form bound)))
-          (ok (every (lambda (value) (validp spec value)) (draws form)))
-          (ok (every (lambda (distance) (<= 0 distance 800)) found))
-          (ok (some (lambda (distance) (<= distance 100)) found))
-          (ok (some (lambda (distance) (< 100 distance 200)) found))
-          (ok (some (lambda (distance) (< 200 distance 400)) found))
-          (ok (some (lambda (distance) (< 400 distance)) found)))))))
+      (testing (format nil "~S draws near its bound and up to 2^14 from it" form)
+        (let* ((spec (normalize-spec-form form))
+               (values (draws form :count 1000))
+               (found (mapcar (lambda (value) (abs (- value bound))) values))
+               (span (max 10 (abs bound))))
+          (ok (every (lambda (value) (validp spec value)) values))
+          (ok (every (lambda (distance) (<= distance 16384)) found))
+          (ok (some (lambda (distance) (< 1000 distance)) found))
+          (ok (some (lambda (distance) (< 8192 distance)) found))
+          ;; An ordinary draw lands within one span with probability
+          ;; (1 + 1/2 + 1/4 + 1/8) / 4 = 0.47, and three draws in four are ordinary.
+          (ok (< 350 (count-if (lambda (distance) (<= distance span)) found) 600)))))))
 
-(deftest about-half-of-the-draws-stay-within-one-span
-  ;; The factors 1, 2, 4 and 8 are equally likely, so a draw lands within one
-  ;; span of its bound with probability (1 + 1/2 + 1/4 + 1/8) / 4 = 0.47.
-  (dolist (form '((range integer 100 *) (range real 100 *) (type (single-float 100.0 *))))
-    (testing (format nil "~S keeps between 40% and 54% of 2000 draws within 100 of its bound" form)
-      (let ((near (count-if (lambda (distance) (<= distance 100))
-                            (distances form 100 :count 2000))))
-        (ok (< 800 near 1080))))))
-
-(deftest one-sided-ranges-bounded-at-zero-follow-the-size
-  ;; A bound at zero has the span of CHECK-IT:*SIZE*, which is 10 by default.
-  (dolist (row '(((range integer 0 *) 1) ((range integer * 0) -1) ((range real 0 *) 1)))
-    (destructuring-bind (form direction) row
-      (testing (format nil "~S draws up to 80 away from zero" form)
-        (let ((offsets (mapcar (lambda (value) (* direction value)) (draws form))))
-          (ok (every (lambda (offset) (<= 0 offset 80)) offsets))
-          (ok (some (lambda (offset) (< 40 offset)) offsets)))))))
+(deftest ranges-that-already-reach-far-keep-their-draws
+  ;; These are the draws of v1.4.1. A wide draw here would shorten the reach, and would
+  ;; collapse onto the bound where neighbouring floats are farther apart than 2^14.
+  (loop for (form expected) in '(((range integer 2048 *) (2283 3144 13003 4943 2192 4845))
+                                 ((range integer * -1000000)
+                                  (-1491755 -1791624 -6030793 -5267653))
+                                 ((range integer 3 9) (8 6 7 3 4 6)))
+        do (testing (format nil "~S draws as it did in v1.4.1" form)
+             (ok (equal expected (draws form :count (length expected) :seed 1)))))
+  (testing "a float range far from zero does not pile up on its bound"
+    (let ((values (draws '(type (single-float 1e20 *)) :count 1000)))
+      (ok (< (count 1e20 values) 10)))))
 
 (deftest one-sided-ranges-near-a-format-limit-stay-representable
   (testing "a single-float bound near the largest single-float does not pile up on it"
@@ -162,3 +162,19 @@
             (multiple-value-bind (status value) (shrunk-argument property seed)
               (ok (eq :failed status))
               (ok (eql magnitude (abs value))))))))))
+
+(defun discount (total)
+  "Return TOTAL, except that a total of 100 or more comes back as -1."
+  (if (>= total 100) -1 total))
+
+(deftest a-fault-far-from-a-bound-at-zero-is-found-and-shrunk-to-its-threshold
+  (let ((*registry* (make-hash-table-registry)))
+    (defspec-function discount
+      (:args (total (range integer 0 *)))
+      (:returns (range integer 0 *)))
+    (testing "every seed from 0 to 19 reports 100 at the default number of trials"
+      (loop for seed from 0 below 20
+            for data = (result-data (check-function 'discount :seed seed))
+            do (ok (eq :failed (getf data :status)))
+               (ok (equal 100 (second (or (getf data :shrunk-counterexample)
+                                          (getf data :counterexample)))))))))
