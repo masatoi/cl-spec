@@ -320,6 +320,11 @@ that ran"; it is not a proof that the property always holds. Depending on the
 number of trials and the bias of the generated values, a run can end without
 drawing a violating input (chapter 8 shows a real example).
 
+Generated numbers are limited in size too. A range with an open end, such as `integer`
+or `(range integer 0 *)`, draws mostly small values and widens about one draw in four,
+up to 16384. To try larger values, declare an upper bound, as in
+`(range integer 0 1000000)`.
+
 > **Chapter summary**: `defproperty` states a property that should hold for any
 > input, and `run-property` tries it on random inputs. `:passed` is a result over
 > what was observed, not a proof.

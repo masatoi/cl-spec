@@ -1557,10 +1557,16 @@ explain:
   are constants. Use `(member ...)` for application symbols.
 - Default lists and vectors contain up to eight small integers. Use
   `list-of` or `vector-of` to describe the elements.
-- With neither endpoint specified, rational generation uses small numerators
-  and denominators. With at least one endpoint specified, the generator fills
-  any missing endpoint and interpolates in steps of `1/2^24` of that finite
-  interval's width. Denominators can grow with the endpoints and interval width.
+- A numeric domain with an open end, such as `integer` or `(range integer 0 *)`,
+  draws mostly small values. About one draw in four is wider, up to 16384 from
+  the bound, or from zero without a bound. A fault that needs a larger input can
+  pass. Declare the largest input that the function supports, for example
+  `(range integer 0 1000000)`. That range draws evenly across its width, so add
+  small inputs as fixed examples.
+- With neither endpoint specified, rational generation uses denominators up
+  to 10. With at least one endpoint specified, the generator fills any missing
+  endpoint and interpolates in steps of `1/2^24` of that finite interval's
+  width. Denominators can grow with the endpoints and interval width.
 - Built-in numeric shrinking preserves the declared type and bounds and keeps
   the magnitude within that of the original value. Real ranges preserve the
   floating-point format of float candidates. Run this one-trial example on
