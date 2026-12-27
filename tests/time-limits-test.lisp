@@ -115,8 +115,8 @@
            (data (cl-spec:result-data result)))
       (ok (equal '(:limit :run :trial 1 :phase :shrinking) (getf data :timeout)))
       (ok (eq :used (getf data :shrunk-outcome)))
-      (ok (equal '(left -4 right 9) (getf data :counterexample)))
-      (ok (equal '(left -2 right 9) (getf data :shrunk-counterexample))))))
+      (ok (equal '(left 9 right 1724) (getf data :counterexample)))
+      (ok (equal '(left 4 right 1724) (getf data :shrunk-counterexample))))))
 
 #+(and sbcl sb-thread)
 (deftest function-shrink-timeout-preserves-optional-rest-and-key-bindings

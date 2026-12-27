@@ -14,7 +14,7 @@
                 #:float-type-p #:compound-numeric-interval #:interval-endpoint
                 #:+default-type-size+ #:relative-numeric-bounds #:float-range-generator
                 #:rational-range-generator #:make-shrinking-number-generator
-                #:one-sided-reach)
+                #:one-sided-reach #:unbounded-reach)
   (:import-from #:check-it
                 #:generator
                 #:generate
@@ -480,8 +480,25 @@ before the type's own method does."
           do (return-from shrink (setf (cached-value generator) value)))
   (cached-value generator))
 
+(defclass zero-centred-integer-generator (generator)
+  ((span :initarg :span :initform nil :reader zero-centred-span))
+  (:documentation "Draw integers of either sign within UNBOUNDED-REACH of zero.
+The ordinary reach is SPAN, or CHECK-IT:*SIZE* without one."))
+
+(defmethod generate ((generator zero-centred-integer-generator))
+  "Draw a reach for this value, then an integer no farther than that from zero."
+  (let ((reach (unbounded-reach (or (zero-centred-span generator) *size*))))
+    (- (random (1+ (* 2 reach))) reach)))
+
+(defmethod regenerate ((generator zero-centred-integer-generator))
+  (cached-value generator))
+
+(defmethod shrink ((generator zero-centred-integer-generator) test)
+  "Search towards zero for the integer of least magnitude that still fails TEST."
+  (setf (cached-value generator) (shrink (cached-value generator) test)))
+
 (defun default-fixnum-generator ()
-  "Draw small fixnums regardless of how large the other arguments in a run are."
+  "Draw the fixnums within 10 that fill a collection whose elements are not declared."
   (make-instance 'int-generator :lower-limit (- +default-type-size+)
                                 :upper-limit +default-type-size+))
 
@@ -493,10 +510,10 @@ before the type's own method does."
       ((float-type-p type) (float-range-generator type :unbounded :unbounded spec))
       (t
        (case type
-         (integer (make-instance 'int-generator))
+         (integer (make-instance 'zero-centred-integer-generator))
          (real (real-range-generator '* '* spec))
          (rational (rational-range-generator nil nil spec))
-         (fixnum (default-fixnum-generator))
+         (fixnum (make-instance 'zero-centred-integer-generator :span +default-type-size+))
          (character (make-instance 'char-generator))
          (string (make-instance 'string-generator))
          (null nil)
@@ -654,7 +671,7 @@ depends on neither:
   - LOWER/*: LOWER plus [0, 1) of the ONE-SIDED-REACH of max(|LOWER|, *SIZE*),
     and * /UPPER its mirror image, so a bound far from zero still yields values
     that differ and a range that contains zero yields both signs;
-  - * / *: [-1, 1) of *SIZE*, as check-it's own unbounded REAL draws.
+  - * / *: [-1, 1) of the UNBOUNDED-REACH of *SIZE*.
 A real range draws without raising *SIZE*, so it neither needs nor inflates the
 size other generators see.  A bound or width beyond double-float range cannot be
 drawn near and is refused as :RANGE-TOO-WIDE."
@@ -673,7 +690,7 @@ drawn near and is refused as :RANGE-TOO-WIDE."
         (too-wide "a bound of the range is beyond double-float range, so no float lies near it")))
     (cond
       ((and (eq lower '*) (eq upper '*))
-       (shrinkable (scaled-real-generator 0 (lambda () *size*) :symmetric-p t)))
+       (shrinkable (scaled-real-generator 0 (lambda () (unbounded-reach *size*)) :symmetric-p t)))
       ((eq upper '*)
        (shrinkable (scaled-real-generator lower (one-sided-reach lower) :minimum lower)))
       ((eq lower '*)
@@ -743,6 +760,8 @@ does not follow CHECK-IT:*SIZE* and with a reach that stays among the fixnums."
            (error 'generator-unavailable :spec spec :kind :empty-domain
                   :reason "no fixnum lies between the range's endpoints"))
           ((= minimum maximum) minimum)
+          ((not (or lower upper))
+           (make-instance 'zero-centred-integer-generator :span +default-type-size+))
           ((and lower (null upper)) (one-sided minimum 1 lower))
           ((and upper (null lower)) (one-sided maximum -1 upper))
           (t
@@ -783,7 +802,8 @@ does not follow CHECK-IT:*SIZE* and with a reach that stays among the fixnums."
           (upper (unless (eq high :unbounded) high)))
       (case base-type
         (integer
-         (cond ((and (null lower) (null upper)) (make-instance 'int-generator))
+         (cond ((and (null lower) (null upper))
+                (make-instance 'zero-centred-integer-generator))
                ((null upper)
                 (make-instance 'one-sided-integer-generator :bound lower :direction 1))
                ((null lower)
