@@ -1,19 +1,28 @@
 # Changelog
 
-## Unreleased
+## v1.4.1
 
 - Keep the caller's `*registry*` visible to callbacks in
   `cl-spec/mutation:check-mutations`. With a different `:registry`, a predicate
   that reads the dynamic default could reverse `:detected`, `:missed` and
   `:false-rejection`. The selected registry still supplies the contract. Rerun
   comparisons that passed `:registry` and used such a predicate.
+  [PR #267](https://github.com/masatoi/cl-spec/pull/267)
 - Report an implementation that exhausts the control stack in its own row of a
   mutation report. The condition escaped `check-mutations` and discarded the
   results of every other implementation. If it happens while shrinking, the
   original failure still decides the verdict and `:interruption` records the
-  candidate.
+  candidate. [Mutation guide](docs/guides/mutation.md)
+  [PR #267](https://github.com/masatoi/cl-spec/pull/267)
 - Correct guides that called the `describe-*` views unimplemented, and add the
   upgrade notes missing from 1.3.0 and 1.4.0 below.
+
+### Upgrading from 1.4.0
+
+- No declaration or call needs to change. Mutation reports keep schema version 1.
+  A generated run stopped while shrinking adds the optional `:interruption` key.
+- The ASDF versions of `cl-spec`, `cl-spec/check-it` and `cl-spec/instrument`,
+  generated-run provenance and mutation reports now identify cl-spec 1.4.1.
 
 ## v1.4.0
 
