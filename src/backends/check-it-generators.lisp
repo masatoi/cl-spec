@@ -494,7 +494,9 @@ The ordinary reach is SPAN, or CHECK-IT:*SIZE* without one."))
   (cached-value generator))
 
 (defmethod shrink ((generator zero-centred-integer-generator) test)
-  "Search towards zero for the integer of least magnitude that still fails TEST."
+  "Search towards zero, by bisection, for a smaller integer that still fails TEST.
+The result is the least one when every integer beyond a threshold fails.  With
+separate failing regions, a smaller failure can be missed."
   (setf (cached-value generator) (shrink (cached-value generator) test)))
 
 (defun default-fixnum-generator ()
@@ -623,7 +625,9 @@ raised to |BOUND| (issue #77), and it leaves *SIZE* as other generators see it."
   (cached-value generator))
 
 (defmethod shrink ((generator one-sided-integer-generator) test)
-  "Search towards zero for the integer of least magnitude that still fails TEST.
+  "Search towards zero, by bisection, for a smaller integer that still fails TEST.
+The result is the least one when every integer beyond a threshold fails.  With
+separate failing regions, a smaller failure can be missed.
 
 A candidate beyond the bound counts as passing, so the search turns back before
 it, as check-it's own bounded integers do."

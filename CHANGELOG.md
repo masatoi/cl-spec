@@ -7,8 +7,8 @@
   passed with every seed. About one draw in four now widens to a power of two, up
   to 16384 from the bound, or from zero without a bound. The rest are as small as
   before. This covers `integer`, `fixnum`, `real`, `rational`, the float types
-  and their one-sided ranges. Integer counterexamples still shrink to the
-  smallest failing value.
+  and their one-sided ranges. Integer counterexamples still shrink towards zero
+  by bisection, so that function now reports 100.
   [Issue #255](https://github.com/masatoi/cl-spec/issues/255)
 
 ### Upgrading from 1.4.1
@@ -19,7 +19,9 @@
   counterexamples store their input and can still be rechecked.
 - A check that passed can now fail, run longer or reject more inputs in `:pre`.
   If the function supports only smaller inputs, declare its upper bound, for
-  example `(range integer 0 1000)`.
+  example `(range integer 0 1000)`. 16384 limits the wider draws, not every
+  value: as before, a large finite range elsewhere in the same run also enlarges
+  `integer` and `real` draws.
 - Real and float counterexamples are simplified but not searched for a threshold,
   so they can be larger than before.
 

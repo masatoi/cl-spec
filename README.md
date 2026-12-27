@@ -1563,6 +1563,12 @@ explain:
   pass. Declare the largest input that the function supports, for example
   `(range integer 0 1000000)`. That range draws evenly across its width, so add
   small inputs as fixed examples.
+- 16384 limits the wider draws, not every value. An ordinary draw goes further
+  when the bound is far from zero. For `integer` and `real`, it also does so
+  when the same run contains a large finite `integer` range or `:min-length`:
+  next to `(range integer 0 1000000)`, `(range integer 0 *)` reaches several
+  million. If an argument is a length or a recursion depth, give that argument
+  its own upper bound.
 - With neither endpoint specified, rational generation uses denominators up
   to 10. With at least one endpoint specified, the generator fills any missing
   endpoint and interpolates in steps of `1/2^24` of that finite interval's

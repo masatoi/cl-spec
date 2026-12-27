@@ -186,8 +186,8 @@ check of the cl-mcp adapter, which lives outside this repository (§38).
 (cl-spec/examples/structured-data:demo-replay *registry*)
 ;; => (:ORIGINAL-STATUS :FAILED :REPLAY-STATUS :FAILED
 ;;     :ORIGINAL-SEED 7 :REPLAY-SEED 7
-;;     :ORIGINAL-COUNTEREXAMPLE (W (:START -7 :END 9))
-;;     :REPLAY-COUNTEREXAMPLE (W (:START -7 :END 9)))
+;;     :ORIGINAL-COUNTEREXAMPLE (W (:START -4 :END 2 :TAGS (:A :B :C)))
+;;     :REPLAY-COUNTEREXAMPLE (W (:START -4 :END 2 :TAGS (:A :B :C))))
 ```
 
 Passing the earlier result as the seed reuses its recorded seed, profile and
@@ -263,7 +263,7 @@ a proof of unsatisfiability and not a counterexample from target code (§73.5).
 ```lisp
 (cl-spec/examples/structured-data:demo-target-violation)
 ;; => (:STATUS :FAILED :FAILURE-REASON :RETURN-SPEC
-;;     :COUNTEREXAMPLE (W (:START -7 :END 9))
+;;     :COUNTEREXAMPLE (W (:START -4 :END 2 :TAGS (:A :B :C)))
 ;;     :SHRUNK-COUNTEREXAMPLE (W (:START 0 :END 1)) :SHRUNK-OUTCOME :USED)
 ```
 
