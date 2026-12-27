@@ -14,7 +14,7 @@
                 #:float-type-p #:compound-numeric-interval #:interval-endpoint
                 #:+default-type-size+ #:relative-numeric-bounds #:float-range-generator
                 #:rational-range-generator #:make-shrinking-number-generator
-                #:one-sided-span-factor)
+                #:one-sided-reach #:unbounded-reach)
   (:import-from #:check-it
                 #:generator
                 #:generate
@@ -480,8 +480,27 @@ before the type's own method does."
           do (return-from shrink (setf (cached-value generator) value)))
   (cached-value generator))
 
+(defclass zero-centred-integer-generator (generator)
+  ((span :initarg :span :initform nil :reader zero-centred-span))
+  (:documentation "Draw integers of either sign within UNBOUNDED-REACH of zero.
+The ordinary reach is SPAN, or CHECK-IT:*SIZE* without one."))
+
+(defmethod generate ((generator zero-centred-integer-generator))
+  "Draw a reach for this value, then an integer no farther than that from zero."
+  (let ((reach (unbounded-reach (or (zero-centred-span generator) *size*))))
+    (- (random (1+ (* 2 reach))) reach)))
+
+(defmethod regenerate ((generator zero-centred-integer-generator))
+  (cached-value generator))
+
+(defmethod shrink ((generator zero-centred-integer-generator) test)
+  "Search towards zero, by bisection, for a smaller integer that still fails TEST.
+The result is the least one when every integer beyond a threshold fails.  With
+separate failing regions, a smaller failure can be missed."
+  (setf (cached-value generator) (shrink (cached-value generator) test)))
+
 (defun default-fixnum-generator ()
-  "Draw small fixnums regardless of how large the other arguments in a run are."
+  "Draw the fixnums within 10 that fill a collection whose elements are not declared."
   (make-instance 'int-generator :lower-limit (- +default-type-size+)
                                 :upper-limit +default-type-size+))
 
@@ -493,10 +512,10 @@ before the type's own method does."
       ((float-type-p type) (float-range-generator type :unbounded :unbounded spec))
       (t
        (case type
-         (integer (make-instance 'int-generator))
+         (integer (make-instance 'zero-centred-integer-generator))
          (real (real-range-generator '* '* spec))
          (rational (rational-range-generator nil nil spec))
-         (fixnum (default-fixnum-generator))
+         (fixnum (make-instance 'zero-centred-integer-generator :span +default-type-size+))
          (character (make-instance 'char-generator))
          (string (make-instance 'string-generator))
          (null nil)
@@ -586,12 +605,11 @@ this one value and no other generator of the run."))
    (limit :initarg :limit :initform nil :reader one-sided-limit))
   (:documentation "Draw integers on one side of BOUND: above it when DIRECTION is 1, below when -1.
 
-A draw lies within a reach of BOUND.  The reach is S times ONE-SIDED-SPAN-FACTOR,
-drawn afresh for each value, where S is SPAN, or max(|BOUND|, CHECK-IT:*SIZE*)
-without one: a bound far from zero still yields values that differ in proportion
-to it, most of them within S of the bound and the rest up to eight times as far,
-which takes a range that contains zero across it.  LIMIT, when given, is the
-largest reach allowed.  The draw does not go through check-it's INT-GENERATOR,
+A draw lies within a reach of BOUND.  ONE-SIDED-REACH draws the reach afresh for
+each value from S, which is SPAN, or max(|BOUND|, CHECK-IT:*SIZE*) without one: a
+bound far from zero still yields values that differ in proportion to it, and a
+range that contains zero crosses it.  LIMIT, when given, is the largest reach
+allowed.  The draw does not go through check-it's INT-GENERATOR,
 which clamps a bound to *SIZE* and so drew a single value once *SIZE* had been
 raised to |BOUND| (issue #77), and it leaves *SIZE* as other generators see it."))
 
@@ -599,8 +617,7 @@ raised to |BOUND| (issue #77), and it leaves *SIZE* as other generators see it."
   "Draw GENERATOR's bound plus a step away from it, within the reach of this draw."
   (let* ((bound (one-sided-bound generator))
          (limit (one-sided-limit generator))
-         (reach (* (one-sided-span-factor)
-                   (or (one-sided-span generator) (max *size* (abs bound))))))
+         (reach (one-sided-reach (or (one-sided-span generator) (max *size* (abs bound))))))
     (+ bound (* (one-sided-direction generator)
                 (random (1+ (if limit (min limit reach) reach)))))))
 
@@ -608,7 +625,9 @@ raised to |BOUND| (issue #77), and it leaves *SIZE* as other generators see it."
   (cached-value generator))
 
 (defmethod shrink ((generator one-sided-integer-generator) test)
-  "Search towards zero for the integer of least magnitude that still fails TEST.
+  "Search towards zero, by bisection, for a smaller integer that still fails TEST.
+The result is the least one when every integer beyond a threshold fails.  With
+separate failing regions, a smaller failure can be missed.
 
 A candidate beyond the bound counts as passing, so the search turns back before
 it, as check-it's own bounded integers do."
@@ -653,17 +672,17 @@ zero width and overflowed beyond single-float range (issues #60 and #76).  Every
 shape is therefore drawn as a unit draw scaled by SCALED-REAL-GENERATOR, which
 depends on neither:
   - finite/finite: LOWER plus [0, 1) of the width;
-  - LOWER/*: LOWER plus [0, 1) of max(|LOWER|, *SIZE*) times ONE-SIDED-SPAN-FACTOR,
+  - LOWER/*: LOWER plus [0, 1) of the ONE-SIDED-REACH of max(|LOWER|, *SIZE*),
     and * /UPPER its mirror image, so a bound far from zero still yields values
     that differ and a range that contains zero yields both signs;
-  - * / *: [-1, 1) of *SIZE*, as check-it's own unbounded REAL draws.
+  - * / *: [-1, 1) of the UNBOUNDED-REACH of *SIZE*.
 A real range draws without raising *SIZE*, so it neither needs nor inflates the
 size other generators see.  A bound or width beyond double-float range cannot be
 drawn near and is refused as :RANGE-TOO-WIDE."
   (flet ((one-sided-reach (bound)
            ;; Exact, since doubling a float bound near its format's limit overflows.
            ;; SCALED-REAL-GENERATOR then limits the reach to the headroom left.
-           (lambda () (* (one-sided-span-factor) (rational (max (abs bound) *size*)))))
+           (lambda () (one-sided-reach (rational (max (abs bound) *size*)))))
          (too-wide (reason)
            (error 'generator-unavailable :spec spec :kind :range-too-wide :reason reason))
          (shrinkable (source)
@@ -675,7 +694,7 @@ drawn near and is refused as :RANGE-TOO-WIDE."
         (too-wide "a bound of the range is beyond double-float range, so no float lies near it")))
     (cond
       ((and (eq lower '*) (eq upper '*))
-       (shrinkable (scaled-real-generator 0 (lambda () *size*) :symmetric-p t)))
+       (shrinkable (scaled-real-generator 0 (lambda () (unbounded-reach *size*)) :symmetric-p t)))
       ((eq upper '*)
        (shrinkable (scaled-real-generator lower (one-sided-reach lower) :minimum lower)))
       ((eq lower '*)
@@ -745,6 +764,8 @@ does not follow CHECK-IT:*SIZE* and with a reach that stays among the fixnums."
            (error 'generator-unavailable :spec spec :kind :empty-domain
                   :reason "no fixnum lies between the range's endpoints"))
           ((= minimum maximum) minimum)
+          ((not (or lower upper))
+           (make-instance 'zero-centred-integer-generator :span +default-type-size+))
           ((and lower (null upper)) (one-sided minimum 1 lower))
           ((and upper (null lower)) (one-sided maximum -1 upper))
           (t
@@ -785,7 +806,8 @@ does not follow CHECK-IT:*SIZE* and with a reach that stays among the fixnums."
           (upper (unless (eq high :unbounded) high)))
       (case base-type
         (integer
-         (cond ((and (null lower) (null upper)) (make-instance 'int-generator))
+         (cond ((and (null lower) (null upper))
+                (make-instance 'zero-centred-integer-generator))
                ((null upper)
                 (make-instance 'one-sided-integer-generator :bound lower :direction 1))
                ((null lower)

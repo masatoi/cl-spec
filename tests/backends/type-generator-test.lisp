@@ -27,14 +27,14 @@
           (symbol (ok (some (lambda (value) (not (keywordp value))) draws)))
           (rational (ok (some (lambda (value) (not (integerp value))) draws)))
           ((list vector) (ok (every (lambda (value) (<= (length value) 20)) draws)))
-          ((float fixnum) (ok (every (lambda (value) (<= (abs value) 100)) draws)))))))
+          ((float fixnum) (ok (every (lambda (value) (<= (abs value) 16384)) draws)))))))
   (testing "a neighbouring wide integer range does not make a default fixnum or float invalid"
     (let* ((spec (normalize-spec-form
                   `(tuple (range integer 0 ,(expt 10 100)) fixnum float)))
            (draws (sample spec :count 12 :seed 26)))
       (ok (every (lambda (value) (validp spec value)) draws))
-      (ok (every (lambda (value) (<= (abs (second value)) 100)) draws))
-      (ok (every (lambda (value) (<= (abs (third value)) 100)) draws)))))
+      (ok (every (lambda (value) (<= (abs (second value)) 16384)) draws))
+      (ok (every (lambda (value) (<= (abs (third value)) 16384)) draws)))))
 
 (deftest interval-types-fold-their-bounds
   (dolist (form '((type (integer 20 25))

@@ -96,11 +96,11 @@ whose value is `NIL` is present, and is distinct from an absent field.
 With this seed the five windows are
 
 ```lisp
-((:start -4 :end 9 :tags (:a :b :c))
- (:start 1 :end 6 :tags (:a :b :c))
- (:start 4 :end 8)
- (:start -7 :end 3)
- (:start -2 :end 10))
+((:start 9 :end 1724 :tags (:c :a :b))
+ (:start 0 :end 10)
+ (:start -8 :end 10)
+ (:start -1538 :end 5 :tags (:c :a))
+ (:start 8 :end 9))
 ```
 
 and the report is
@@ -109,14 +109,14 @@ and the report is
 (:scope :request :unit :bounded-filter-source-call :policy :and-single-source-v1
  :budget 5000 :budget-source :default :default-coefficient 1000
  :requested-values 5 :generated-values 5
- :attempts 13 :rejections 8
- :phases (:generation (:attempts 13 :rejections 8)
+ :attempts 7 :rejections 2
+ :phases (:generation (:attempts 7 :rejections 2)
           :shrinking (:attempts 0 :rejections 0))
  :termination :completed :exhaustion-phase nil :exhausted-at nil)
 ```
 
 Read it as: one request asked for five root values, produced five, and spent
-thirteen bounded-filter candidate draws, eight of which the whole-AND validator
+seven bounded-filter candidate draws, two of which the whole-AND validator
 rejected. `:requested-values`/`:generated-values` are roots;
 `:attempts`/`:rejections` are candidate reservations and filter rejections. They
 are different counts. A rejection here is a filter rejection, not a precondition
@@ -186,8 +186,8 @@ check of the cl-mcp adapter, which lives outside this repository (§38).
 (cl-spec/examples/structured-data:demo-replay *registry*)
 ;; => (:ORIGINAL-STATUS :FAILED :REPLAY-STATUS :FAILED
 ;;     :ORIGINAL-SEED 7 :REPLAY-SEED 7
-;;     :ORIGINAL-COUNTEREXAMPLE (W (:START -7 :END 9))
-;;     :REPLAY-COUNTEREXAMPLE (W (:START -7 :END 9)))
+;;     :ORIGINAL-COUNTEREXAMPLE (W (:START -4 :END 2 :TAGS (:A :B :C)))
+;;     :REPLAY-COUNTEREXAMPLE (W (:START -4 :END 2 :TAGS (:A :B :C))))
 ```
 
 Passing the earlier result as the seed reuses its recorded seed, profile and
@@ -263,7 +263,7 @@ a proof of unsatisfiability and not a counterexample from target code (§73.5).
 ```lisp
 (cl-spec/examples/structured-data:demo-target-violation)
 ;; => (:STATUS :FAILED :FAILURE-REASON :RETURN-SPEC
-;;     :COUNTEREXAMPLE (W (:START -7 :END 9))
+;;     :COUNTEREXAMPLE (W (:START -4 :END 2 :TAGS (:A :B :C)))
 ;;     :SHRUNK-COUNTEREXAMPLE (W (:START 0 :END 1)) :SHRUNK-OUTCOME :USED)
 ```
 

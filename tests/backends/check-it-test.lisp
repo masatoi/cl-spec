@@ -270,7 +270,7 @@
     (ok (some (lambda (value) (< value -1000100))
               (sample (normalize-spec-form '(range integer * -1000000)) :count 50 :seed 1))))
   (testing "a one-sided range does not widen a neighbouring unconstrained integer"
-    (ok (every (lambda (pair) (<= (abs (second pair)) 1000))
+    (ok (every (lambda (pair) (<= (abs (second pair)) 16384))
                (sample (normalize-spec-form '(tuple (range integer 1000000 *) integer))
                        :count 50 :seed 1))))
   (testing "a satisfiable AND over a one-sided integer range is generated"

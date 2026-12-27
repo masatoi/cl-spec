@@ -11,7 +11,7 @@
   (:export #:float-type-p #:compound-numeric-interval #:interval-endpoint
            #:+default-type-size+ #:relative-numeric-bounds #:float-range-generator
            #:rational-range-generator #:make-shrinking-number-generator
-           #:one-sided-span-factor))
+           #:one-sided-reach #:unbounded-reach))
 
 (in-package #:cl-spec/src/backends/check-it-numbers)
 
@@ -21,14 +21,44 @@
 (defconstant +one-sided-doublings+ 3
   "How many times a one-sided range can double its span: the factor is 1, 2, 4 or 8.")
 
-(defun one-sided-span-factor ()
-  "Draw the factor that widens the span of a one-sided range for one value.
+(defconstant +wide-draw-bits+ 14
+  "Exponent of the farthest reach of a wide draw, 2^14 = 16384.
+A draw may become the length of a list, a loop count or a recursion depth. A larger
+cap finds faults at larger inputs, and makes correct functions of that kind too slow
+or too deep to check.")
 
-A numeric range with one open end draws from a span anchored at its finite
-bound.  The factor is 1, 2, 4 or 8, each equally likely.  About half of the
-draws stay within one span of the bound and the rest reach up to eight spans
-away, so a range that contains zero yields both signs."
+(defconstant +wide-draw-odds+ 4
+  "One draw in this many is wide, where the domain qualifies for wide draws.")
+
+(defun one-sided-span-factor ()
+  "Draw 1, 2, 4 or 8, each equally likely, to multiply the span of a one-sided range."
   (ash 1 (random (1+ +one-sided-doublings+))))
+
+(defun wide-draw-p (widest)
+  "Decide whether this draw is wide, for a domain whose ordinary reach ends at WIDEST.
+A domain that already reaches 2^+WIDE-DRAW-BITS+ never draws wide and consumes no
+random number here."
+  (and (< widest (ash 1 +wide-draw-bits+))
+       (zerop (random +wide-draw-odds+))))
+
+(defun wide-reach ()
+  "Draw 2, 4, ... or 2^+WIDE-DRAW-BITS+, giving every order of magnitude the same share."
+  (ash 1 (1+ (random +wide-draw-bits+))))
+
+(defun one-sided-reach (span)
+  "Draw how far from its finite bound one value of a one-sided range may lie.
+
+Three draws in four reach SPAN times 1, 2, 4 or 8, so many draws stay near the bound
+and a range that contains zero yields both signs.  The rest are wide, so the largest
+input does not depend on how close the bound is to zero (issue #255)."
+  (if (wide-draw-p (* (ash 1 +one-sided-doublings+) span))
+      (wide-reach)
+      (* (one-sided-span-factor) span)))
+
+(defun unbounded-reach (span)
+  "Draw how far from zero one value of a domain without bounds may lie.
+Three draws in four reach SPAN and the rest are wide."
+  (if (wide-draw-p span) (wide-reach) span))
 
 (defun float-type-p (type)
   "Return true for FLOAT and its standard format names."
@@ -64,13 +94,15 @@ exclusivity until the final sampling format is known."
 (defun relative-numeric-bounds (lower upper)
   "Fill missing endpoints near zero or the one given endpoint, using exact arithmetic.
 
-With one endpoint given, the other lies the widest one-sided reach away: eight
-times max(|endpoint|, +DEFAULT-TYPE-SIZE+).  RELATIVE-NUMBER-DRAW draws within
-that window."
-  (flet ((reach (bound)
-           (* (ash 1 +one-sided-doublings+) (max (abs bound) +default-type-size+))))
-    (values (or lower (if upper (- upper (reach upper)) (- +default-type-size+)))
-            (or upper (if lower (+ lower (reach lower)) +default-type-size+)))))
+A missing endpoint lies the farthest reach away: 2^+WIDE-DRAW-BITS+ from zero, or
+from the given endpoint the larger of that and eight times max(|endpoint|,
++DEFAULT-TYPE-SIZE+).  RELATIVE-NUMBER-DRAW draws within that window."
+  (let ((widest (ash 1 +wide-draw-bits+)))
+    (flet ((reach (bound)
+             (max widest (* (ash 1 +one-sided-doublings+)
+                            (max (abs bound) +default-type-size+)))))
+      (values (or lower (if upper (- upper (reach upper)) (- widest)))
+              (or upper (if lower (+ lower (reach lower)) widest))))))
 
 (defclass shrinking-number-generator (generator)
   ((draw :initarg :draw :reader draw-number)
@@ -159,21 +191,23 @@ Otherwise candidates retain the original float format or stay exact."
   "Return a function drawing an exact rational between FIRST and LAST.
 
 FIRST and LAST delimit the window RELATIVE-NUMERIC-BOUNDS gives LOWER and UPPER,
-after any rounding into a number format.  Two bounds, or none, draw across the
-whole window.  One bound draws within its span times ONE-SIDED-SPAN-FACTOR,
-anchored at that bound and limited to the window, so a window that its number
-format cuts short is still drawn evenly rather than piling up on its far end."
+after any rounding into a number format.  Two bounds draw across the whole window.
+One bound draws within its ONE-SIDED-REACH, anchored at that bound and limited to
+the window, so a window that its number format cuts short is still drawn evenly
+rather than piling up on its far end.  No bound draws within UNBOUNDED-REACH of zero."
   (let ((width (- last first)))
     (flet ((reach (bound)
              (* (interval-fraction)
-                (min width (* (one-sided-span-factor)
-                              (max (abs bound) +default-type-size+))))))
+                (min width (one-sided-reach (max (abs bound) +default-type-size+))))))
       (cond ((and lower (null upper)) (lambda () (+ first (reach lower))))
             ((and upper (null lower)) (lambda () (- last (reach upper))))
-            (t (lambda () (+ first (* (interval-fraction) width))))))))
+            ((and lower upper) (lambda () (+ first (* (interval-fraction) width))))
+            (t (lambda ()
+                 (* (1- (* 2 (interval-fraction))) (unbounded-reach +default-type-size+))))))))
 
 (defun rational-range-generator (lower upper spec)
-  "Generate exact rationals, using small numerators and denominators by default."
+  "Generate exact rationals between LOWER and UPPER, either of which may be NIL.
+Without bounds the denominator is 1 to 10 and the numerator follows UNBOUNDED-REACH."
   (let ((lower (and lower (exact-float-endpoint lower spec)))
         (upper (and upper (exact-float-endpoint upper spec))))
     (if (and lower upper (= lower upper))
@@ -182,8 +216,10 @@ format cuts short is still drawn evenly rather than piling up on its far end."
          (if (or lower upper)
              (multiple-value-bind (start end) (relative-numeric-bounds lower upper)
                (relative-number-draw lower upper start end))
-             (lambda () (/ (- (random (1+ (* 2 +default-type-size+))) +default-type-size+)
-                           (1+ (random +default-type-size+)))))
+             (lambda ()
+               (let ((reach (unbounded-reach +default-type-size+)))
+                 (/ (- (random (1+ (* 2 reach))) reach)
+                    (1+ (random +default-type-size+))))))
          lower upper))))
 
 (defun float-format-bounds (type)
